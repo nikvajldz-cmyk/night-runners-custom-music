@@ -4,142 +4,156 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using Il2CppInterop.Runtime.InteropTypes;
+using System.Threading.Tasks;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace NR.CustomMusic;
 
-/// <summary>
-/// Грузит аудиофайлы по одному и раз в секунду синхронизирует их с плеером игры.
-/// Ничего не знает о внутренностях игры — всё это в GameBridge.
-/// </summary>
 public sealed class CustomMusicBehaviour : MonoBehaviour
 {
     private static readonly Dictionary<string, AudioType> SupportedTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".mp3"] = AudioType.MPEG,
-        [".ogg"] = AudioType.OGGVORBIS,
-        [".wav"] = AudioType.WAV,
+        [".mp3"] = (AudioType)AudioType.MPEG,
+        [".ogg"] = (AudioType)AudioType.OGGVORBIS,
+        [".wav"] = (AudioType)AudioType.WAV,
     };
 
-    private readonly Queue<CustomTrack> pending_ = new();
-    private readonly List<CustomTrack> ready_ = new();
-    private CustomTrack loading_;
-    private UnityWebRequest request_;
+    private readonly GameBridge bridge_ = new();
+    private readonly HashSet<PlaylistName> sharedPlaylists_ = new();
+    private IReadOnlyList<CustomTrack> catalog_ = Array.Empty<CustomTrack>();
+    private Task<(List<CustomTrack> Tracks, List<string> Warnings)> scan_;
+    private LocalAudioProvider provider_;
     private float nextSync_;
 
     public CustomMusicBehaviour(IntPtr ptr) : base(ptr) { }
 
     public void Init(string folder)
     {
-        var files = Directory.EnumerateFiles(folder)
-            .Where(f => SupportedTypes.ContainsKey(Path.GetExtension(f)))
-            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        for (int i = 0; i < files.Count; i++)
+        foreach (var name in Plugin.Playlists.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            pending_.Enqueue(new CustomTrack
-            {
-                FilePath = files[i],
-                Title = Path.GetFileNameWithoutExtension(files[i]),
-                Id = GameBridge.FirstCustomId + i,
-                Guid = MakeGuid(Path.GetFileName(files[i])),
-            });
+            if (Enum.TryParse<PlaylistName>(name, true, out var playlist)
+                && string.Equals(name, playlist.ToString(), StringComparison.OrdinalIgnoreCase))
+                sharedPlaylists_.Add(playlist);
+            else
+                Plugin.Logger.LogWarning($"Unknown playlist '{name}', check config.");
         }
 
-        Plugin.Logger.LogInfo($"Found {files.Count} track(s).");
-        if (files.Count == 0)
-            Plugin.Logger.LogWarning($"Put .mp3/.ogg/.wav files into: {folder}");
+        scan_ = Task.Run(() => Scan(folder));
     }
 
     private void Update()
     {
-        PumpLoading();
-
-        if (Time.unscaledTime < nextSync_)
-            return;
-        nextSync_ = Time.unscaledTime + 1f;
-
-        if (ready_.Count == 0)
-            return;
+        if (scan_?.IsCompleted == true)
+        {
+            try
+            {
+                var result = scan_.GetAwaiter().GetResult();
+                catalog_ = result.Tracks;
+                foreach (var warning in result.Warnings)
+                    Plugin.Logger.LogWarning(warning);
+                Plugin.Logger.LogInfo($"Indexed {catalog_.Count} track(s). Audio loads on demand.");
+                if (catalog_.Count > 0)
+                {
+                    ClassInjector.RegisterTypeInIl2Cpp<LocalAudioProvider>();
+                    provider_ = new LocalAudioProvider();
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogError($"Music scan failed: {e}");
+            }
+            finally
+            {
+                scan_ = null;
+                nextSync_ = 0f;
+            }
+        }
 
         try
         {
-            GameBridge.Sync(ready_);
+            if (provider_ != null)
+            {
+                provider_.Pump();
+                while (provider_.TryTakeFailed(out var failed))
+                    bridge_.Exclude(failed, sharedPlaylists_);
+            }
+
+            if (Time.unscaledTime < nextSync_ || (provider_ == null && !Plugin.DisableOriginalMusic.Value))
+                return;
+
+            if (bridge_.Sync(catalog_, sharedPlaylists_, provider_))
+                nextSync_ = Time.unscaledTime + 1f;
         }
         catch (Exception e)
         {
-            Plugin.Logger.LogError($"Sync failed: {e}");
+            if (Time.unscaledTime >= nextSync_)
+                Plugin.Logger.LogError($"Sync failed: {e}");
             nextSync_ = Time.unscaledTime + 10f;
         }
     }
 
-    private void PumpLoading()
+    private void OnDestroy() => provider_?.Shutdown();
+
+    private static (List<CustomTrack> Tracks, List<string> Warnings) Scan(string folder)
     {
-        if (request_ == null)
-        {
-            if (pending_.Count == 0)
-                return;
+        var tracks = new List<CustomTrack>();
+        var warnings = new List<string>();
+        ScanFolder(folder, null, tracks, warnings);
+        foreach (var playlist in Enum.GetValues<PlaylistName>())
+            ScanFolder(Path.Combine(folder, playlist.ToString()), playlist, tracks, warnings);
 
-            loading_ = pending_.Dequeue();
-            var type = SupportedTypes[Path.GetExtension(loading_.FilePath)];
-            request_ = UnityWebRequestMultimedia.GetAudioClip(new Uri(loading_.FilePath).AbsoluteUri, type);
-            // Держим клип в памяти сжатым, иначе каждый трек раздувается до ~10 МБ/мин.
-            request_.downloadHandler.Cast<DownloadHandlerAudioClip>().compressed = true;
-            request_.SendWebRequest();
-            return;
-        }
-
-        if (!request_.isDone)
-            return;
-
-        try
-        {
-            if (!string.IsNullOrEmpty(request_.error))
-            {
-                Plugin.Logger.LogError($"Failed to load '{loading_.Title}': {request_.error}");
-                return;
-            }
-
-            var clip = DownloadHandlerAudioClip.GetContent(request_);
-            if (clip == null || clip.length <= 0f)
-            {
-                Plugin.Logger.LogError($"Failed to load '{loading_.Title}': empty clip");
-                return;
-            }
-
-            clip.name = loading_.Title;
-            // Не даём Resources.UnloadUnusedAssets выгрузить клип при смене сцены.
-            clip.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            loading_.Clip = clip;
-            ready_.Add(loading_);
-
-            Plugin.Logger.LogInfo($"Loaded '{loading_.Title}' ({clip.length:0}s)");
-        }
-        finally
-        {
-            request_.Dispose();
-            request_ = null;
-            loading_ = null;
-        }
+        if (tracks.Count == 0)
+            warnings.Add($"Put .mp3/.ogg/.wav files into {folder} or its playlist folders.");
+        return (tracks, warnings);
     }
 
-    /// <summary>Стабильный GUID в формате Unity (32 hex) из имени файла.</summary>
-    private static string MakeGuid(string fileName)
+    private static void ScanFolder(string folder, PlaylistName? playlist, List<CustomTrack> tracks, List<string> warnings)
     {
-        using var md5 = MD5.Create();
-        var hash = md5.ComputeHash(Encoding.UTF8.GetBytes("nr.custommusic/" + fileName));
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        try
+        {
+            var files = Directory.CreateDirectory(folder).EnumerateFiles()
+                .OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var file in files)
+            {
+                if (!SupportedTypes.TryGetValue(file.Extension, out var type))
+                    continue;
+                if (file.Length == 0)
+                {
+                    warnings.Add($"Ignoring empty file '{file.Name}'.");
+                    continue;
+                }
+
+                string relativeName = playlist.HasValue ? $"{playlist}/{file.Name}" : file.Name;
+                byte[] hash = MD5.HashData(Encoding.UTF8.GetBytes("nr.custommusic/" + relativeName));
+                tracks.Add(new CustomTrack(file.FullName, Path.GetFileNameWithoutExtension(file.Name),
+                    GameBridge.FirstCustomId + tracks.Count, Convert.ToHexString(hash).ToLowerInvariant(), playlist, type));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            warnings.Add($"Couldn't read music folder '{folder}': {e.Message}");
+        }
     }
 }
 
 internal sealed class CustomTrack
 {
-    public string FilePath;
-    public string Title;
-    public int Id;
-    public string Guid;
-    public AudioClip Clip;
+    public readonly string FilePath;
+    public readonly string Title;
+    public readonly int Id;
+    public readonly string Guid;
+    public readonly PlaylistName? Playlist;
+    public readonly AudioType Type;
+
+    public CustomTrack(string filePath, string title, int id, string guid, PlaylistName? playlist, AudioType type)
+    {
+        FilePath = filePath;
+        Title = title;
+        Id = id;
+        Guid = guid;
+        Playlist = playlist;
+        Type = type;
+    }
 }
