@@ -8,7 +8,7 @@
 		<TargetFramework>net6.0</TargetFramework>
 		<AssemblyName>NR.CustomMusic</AssemblyName>
 		<RootNamespace>NR.CustomMusic</RootNamespace>
-		<Version>1.3.1</Version>
+		<Version>1.3.3</Version>
 		<Nullable>disable</Nullable>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<LangVersion>latest</LangVersion>
@@ -26,6 +26,7 @@
 	</Target>
 
 	<ItemGroup>
+		<Reference Include="$(Core)\0Harmony.dll" Private="false" />
 		<Reference Include="$(Core)\BepInEx.Core.dll" Private="false" />
 		<Reference Include="$(Core)\BepInEx.Unity.IL2CPP.dll" Private="false" />
 		<Reference Include="$(Core)\Il2CppInterop.Runtime.dll" Private="false" />

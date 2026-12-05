@@ -1,0 +1,6 @@
+<Project>
+	<PropertyGroup>
+		<!-- Copy this file to GameDir.props and set your game directory with the compatible BepInEx interop. -->
+		<GameDir>PATH_TO_YOUR_GAME</GameDir>
+	</PropertyGroup>
+</Project>

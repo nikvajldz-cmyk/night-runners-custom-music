@@ -1,76 +1,28 @@
-# NIGHT-RUNNERS Custom Music
+# Моды для NIGHT-RUNNERS 3.3.8
 
-Бесплатный неофициальный мод для **NIGHT-RUNNERS Private Alpha 3.3.7** на Windows x64. Версия мода **1.3.1**, Unity **6000.7.0b6**. Добавляет твою музыку во встроенный плеер игры, чтобы у гаража, поездок, сходок и гонок могли быть свои плейлисты.
+Публичный каталог модов для **NIGHT-RUNNERS Private Alpha 3.3.8** на Windows x64. Исходники, инструкции и версии собраны по отдельным папкам.
 
-[Скачать готовый ZIP для 3.3.7](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/v1.3.1)
+| Мод | Назначение | Страница и загрузка |
+| --- | --- | --- |
+| Custom Music 1.3.3 | Свои MP3, OGG и WAV в штатном плеере. Плейлисты для разных ситуаций, перемешивание и отключение штатной музыки | [Исходники и инструкция](mods/custom-music/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/custom-music-v1.3.3) |
+| Any Spec 1.1.1 | Свой автомобиль в доступных заездах на сходках независимо от ограничений Spec и комплектации | [Исходники и инструкция](mods/any-spec/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/any-spec-v1.1.1) |
+| Real Names 1.0.0 | Реальные названия машин, кузовов, двигателей и комплектующих | [Исходники и инструкция](mods/real-names/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/real-names-v1.0.0) |
+| Game Logic Optimizer 1.0.0 | Отдельное ускорение сложной сборки кузова и салона | [Исходники и инструкция](mods/game-logic-optimizer/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/game-logic-optimizer-v1.0.0) |
+| Render Optimizer · Quality 1.3.0 | Штатные графические настройки плюс ускорение сложной сборки машин | [Исходники и инструкция](mods/render-optimizer/) · [Скачать Quality](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.3.0-Quality.zip) |
+| Render Optimizer · MaximumFps 1.2.0 | Сниженная нагрузка от света, теней, трафика и отражений для слабых ПК | [Исходники и инструкция](mods/render-optimizer/) · [Скачать MaximumFps](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.2.0-Maximum-FPS.zip) |
 
 ## Установка
 
-1. Закрой игру и распакуй ZIP из раздела Releases в папку, где лежит исполняемый файл NIGHT-RUNNERS PRIVATE ALPHA.exe. В комплект входят **BepInEx 6 IL2CPP x64**, .NET и заранее подготовленные обёртки для 3.3.7.
-2. Положи свои файлы **MP3, OGG или WAV** в папку CustomMusic или в её подпапки.
-3. Запусти игру. После замены треков или изменения настроек перезапусти её.
+1. Понадобится своя копия игры 3.3.8 и **BepInEx 6 IL2CPP x64** с рабочими interop-сборками для этой игры и metadata v111.
+2. Скачайте архив выбранного мода, закройте игру и распакуйте его в папку с `NIGHT-RUNNERS PRIVATE ALPHA.exe`.
+3. Для Render Optimizer выберите один архив. Если оба профиля нужны в одной установке, DLL 1.3.0 умеет переключать профиль через `BepInEx/config/nr.renderoptimizer.cfg` после перезапуска игры.
 
-Для установки нужна своя копия Private Alpha 3.3.7. При обновлении можно сохранить свой конфиг из BepInEx/config/nr.custommusic.cfg.
+Оба архива Render Optimizer используют один идентификатор плагина. Масштаб рендера выбирается в самой игре через **Graphics → Render scale**. Game Logic Optimizer уже встроен в Quality и MaximumFps, а отдельный архив подходит для самостоятельной установки.
 
-## Куда класть музыку
+## Сборка и авторы
 
-| Папка | Когда играет |
-| --- | --- |
-| CustomMusic | Общие треки. По умолчанию идут в Garage, Cruise, Meetspot и Race |
-| CustomMusic/Garage | В гараже |
-| CustomMusic/Cruise | Во время свободной езды по городу |
-| CustomMusic/Meetspot | На сходках гонщиков |
-| CustomMusic/Race | Во время гонки |
-| CustomMusic/RaceWin | После победы |
-| CustomMusic/RaceLoss | После поражения |
-| CustomMusic/MainMenu | В главном меню |
-| CustomMusic/Loading | На загрузке |
+- [Сборка и правила выпуска версий](BUILDING.md)
+- [Авторы и сторонние компоненты](CREDITS.md)
+- [Custom Music 1.3.1 для прежней Private Alpha 3.3.7](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/v1.3.1)
 
-Файл в подпапке попадает в её плейлист. Список плейлистов для файлов из корня меняется параметром Playlists.
-
-## Как работает мод
-
-Мод сканирует папку в фоне и добавляет названия треков в игровые плейлисты. Когда плеер выбирает трек или готовит следующий, мод читает этот файл с диска. Игра освобождает клип при вытеснении из кэша. Поэтому объём всей музыкальной папки не определяет объём аудио, загружаемого при старте.
-
-Переходами, паузой, перемоткой и громкостью управляет плеер игры. Динамическая громкость и приглушение настраиваются в меню звука NIGHT-RUNNERS.
-
-## Настройки
-
-Открой **BepInEx/config/nr.custommusic.cfg**. По умолчанию штатные и пользовательские треки играют вместе.
-
-| Параметр | Что делает |
-| --- | --- |
-| DisableOriginalMusic = true | Отключает штатный саундтрек во всех плейлистах, включая меню и загрузку. Свои треки продолжают играть. Плейлист без своих треков остаётся тихим |
-| ReplaceOriginal = true | Если DisableOriginalMusic выключен, заменяет штатные треки в плейлистах со своей музыкой |
-| Playlists | Список плейлистов через запятую для треков из корня |
-| MusicFolder | Путь к коллекции. По умолчанию CustomMusic рядом с игрой |
-| Weight | Вес пользовательского трека при случайном выборе |
-| Verbose = true | Подробные записи в BepInEx/LogOutput.log |
-
-В логе строка **Indexed** показывает число найденных файлов. При **Failed to load** мод убирает проблемный трек до перезапуска игры.
-
-## Что изменилось в этой сборке
-
-- Добавили отдельные папки под игровые ситуации и сохранили общую папку для нескольких плейлистов.
-- Добавили полное отключение штатного саундтрека. Режим замены по плейлистам из оригинального мода тоже доступен.
-- Перенесли поиск файлов в фон, а загрузку аудио — на момент выбора трека. Добавили обработку файлов, которые плеер не смог открыть.
-- Адаптировали плагин и загрузчик под **Private Alpha 3.3.7**. Подготовили установочный ZIP с уже настроенным BepInEx, конфигом и инструкцией на русском.
-- Проверили запуск с пустой папкой, воспроизведение и перемотку 14 тестовых файлов, а также полное отключение штатного саундтрека.
-
-## Сборка из исходников
-
-Нужен .NET SDK 6 или новее и копия тестируемого билда игры с установленным BepInEx и папкой BepInEx/interop. Скопируй GameDir.props.example в GameDir.props и укажи путь к игре. Для сборки без установки DLL в игру выполни:
-
-~~~powershell
-dotnet build -c Release -p:SkipCopy=true
-~~~
-
-Готовая библиотека появится в bin/Release/NR.CustomMusic.dll. Связь с игровым плеером и плейлистами реализована в GameBridge.cs.
-
-## Авторы и лицензии
-
-- **K4ice (skvich)** — автор оригинального мода NR.CustomMusic. Исходный код распространяется по MIT, оригинальная история коммитов сохранена. [Оригинальный проект](https://github.com/K4ice/NR.CustomMusic) · [Лицензия мода](LICENSE)
-- **BepInEx Team** и авторы **Il2CppInterop** и **UnityDoorstop** — загрузчик и его компоненты. **Andrew1431** — сборка BepInExPack_MoonSweepers 0.1.0 с поддержкой метаданных IL2CPP v108, на которой основан комплект. [BepInEx](https://github.com/BepInEx/BepInEx) · [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop) · [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) · [Сборка Andrew1431](https://github.com/Andrew1431/MoonSweepers-BepInExPack/releases/tag/v0.1.0)
-- **SamboyCoding и участники Cpp2IL** — инструменты генерации обёрток. **Microsoft и авторы .NET** — среда выполнения. [Cpp2IL](https://github.com/SamboyCoding/Cpp2IL) · [.NET](https://github.com/dotnet/runtime)
-
-Лицензии компонентов и приложенные исходники лежат в BepInEx/licenses/NIGHT-RUNNERS-CustomMusic внутри ZIP. Архив содержит мод, загрузчик и пустые папки для музыки. Игра, пользовательские треки и сохранения в комплект не входят.
+Этот репозиторий вырос из форка [NR.CustomMusic K4ice (skvich)](https://github.com/K4ice/NR.CustomMusic). Его история и [оригинальная MIT-лицензия](mods/custom-music/LICENSE) сохранены.

@@ -1,8 +1,10 @@
+using System;
 using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
+using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 
 namespace NR.CustomMusic;
@@ -12,7 +14,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string Guid = "nr.custommusic";
     public const string Name = "Custom Music";
-    public const string Version = "1.3.1";
+    public const string Version = "1.3.3";
 
     internal static ManualLogSource Logger;
 
@@ -36,8 +38,10 @@ public sealed class Plugin : BasePlugin
             "true = в плейлистах с добавленными треками играют только твои треки.");
         DisableOriginalMusic = Config.Bind("General", "DisableOriginalMusic", false,
             "true = отключить штатные треки во всех плейлистах. Если своих треков нет, музыка не играет. Требуется перезапуск игры.");
+        var shuffleTracks = Config.Bind("General", "ShuffleTracks", true,
+            "Плейлисты со своими треками перемешиваются без весов и повторов до конца круга. Требуется перезапуск игры.");
         Weight = Config.Bind("General", "Weight", 1f,
-            "Вес трека при случайном выборе (у треков игры обычно 1).");
+            "Вес трека при штатном выборе игры, когда ShuffleTracks выключен.");
         Verbose = Config.Bind("Debug", "Verbose", false,
             "Подробный лог для отладки.");
 
@@ -47,6 +51,21 @@ public sealed class Plugin : BasePlugin
 
         if (DisableOriginalMusic.Value)
             Logger.LogInfo("Original soundtrack disabled in all playlists.");
+
+        if (shuffleTracks.Value)
+        {
+            var harmony = new Harmony(Guid + ".shuffle");
+            try
+            {
+                harmony.PatchAll(typeof(PlaybackShuffle));
+                Logger.LogInfo("Equal-chance shuffle enabled for playlists with custom tracks.");
+            }
+            catch (Exception e)
+            {
+                harmony.UnpatchSelf();
+                Logger.LogWarning($"Could not enable shuffle. Using the game's track selection: {e}");
+            }
+        }
 
         ClassInjector.RegisterTypeInIl2Cpp<CustomMusicBehaviour>();
         var behaviour = AddComponent<CustomMusicBehaviour>();

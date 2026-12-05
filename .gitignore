@@ -5,3 +5,15 @@ dist/
 *.user
 GameDir.props
 NEXUS_DESCRIPTION.txt
+.env
+*.dll
+*.exe
+*.pdb
+*.zip
+*.log
+*.es3
+BepInEx/
+CustomMusic/
+*.mp3
+*.ogg
+*.wav

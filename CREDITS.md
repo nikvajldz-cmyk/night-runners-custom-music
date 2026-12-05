@@ -1,0 +1,14 @@
+# Авторы и сторонние компоненты
+
+| Где используется | Авторы и наработки |
+| --- | --- |
+| Custom Music | Мод основан на [NR.CustomMusic](https://github.com/K4ice/NR.CustomMusic) автора K4ice (skvich). Сохранена [оригинальная лицензия MIT](mods/custom-music/LICENSE) и история форка. |
+| Render Optimizer | Для ускорения сборки больших моделей подключает общий исходник [Game Logic Optimizer](mods/game-logic-optimizer/mod/MeshCombinePatches.cs) в этом репозитории. |
+| Real Names | Марки и модели сопоставлены по игровым идентификаторам и материалам производителей. Ссылки по группам данных находятся в [инструкции Real Names](mods/real-names/README.md). Товарные знаки принадлежат их владельцам. |
+| Все плагины | Игровые системы, типы и точки интеграции — NIGHT-RUNNERS от [PLANET JEM](https://store.steampowered.com/app/2707900/NIGHTRUNNERS_PROLOGUE/) на [Unity](https://unity.com/). |
+| Загрузчик и связка с IL2CPP | [BepInEx и его авторы](https://github.com/BepInEx/BepInEx), [HarmonyX](https://github.com/BepInEx/HarmonyX), [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop), [MonoMod](https://github.com/MonoMod/MonoMod). |
+| Подготовка среды | [Cpp2IL, SamboyCoding и участники](https://github.com/SamboyCoding/Cpp2IL), [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) и [.NET, Microsoft и участники](https://github.com/dotnet/runtime). |
+
+Модули публикуются владельцем этого репозитория. Лицензия MIT из папки Custom Music относится к исходнику этого мода и сохраняет его оригинальное авторство. Сторонний загрузчик и его компоненты распространяются отдельно на условиях соответствующих проектов.
+
+В историческом архиве Custom Music 1.3.1 для игры 3.3.7 использовалась адаптация [BepInExPack_MoonSweepers 0.1.0 автора Andrew1431](https://github.com/Andrew1431/MoonSweepers-BepInExPack/releases/tag/v0.1.0). В актуальных ZIP для 3.3.8 загрузчик устанавливается отдельно.
