@@ -10,7 +10,7 @@ using HarmonyLib;
 
 namespace NR.RealNames;
 
-[BepInPlugin(Id, "Real Car and Part Names", "1.0.0")]
+[BepInPlugin(Id, "Real Car and Part Names", "1.1.0")]
 public sealed class Plugin : BasePlugin
 {
     private const string Id = "nr.realnames.338";
@@ -51,6 +51,8 @@ internal sealed class NameData
     public Dictionary<string, string> VehicleVariants { get; set; } = new();
     public Dictionary<string, string> VehicleVariantAssets { get; set; } = new();
     public Dictionary<int, string> Chassis { get; set; } = new();
+    public Dictionary<int, string> ChassisByModel { get; set; } = new();
+    public Dictionary<string, string> ChassisByOrigin { get; set; } = new();
     public Dictionary<int, string> Engines { get; set; } = new();
     public Dictionary<string, string> Parts { get; set; } = new();
     public Dictionary<string, string> Brands { get; set; } = new();
@@ -61,6 +63,7 @@ internal sealed class NameData
     {
         Parts = new(Parts, StringComparer.OrdinalIgnoreCase);
         VehicleVariants = new(VehicleVariants, StringComparer.OrdinalIgnoreCase);
+        ChassisByOrigin = new(ChassisByOrigin, StringComparer.OrdinalIgnoreCase);
         Brands = new(Brands, StringComparer.OrdinalIgnoreCase);
         if (Brands.Count == 0)
             return;

@@ -32,7 +32,7 @@
     "30": "Toyota Mark II (X100 facelift, naturally aspirated)",
     "31": "Toyota Cresta (X100 facelift, naturally aspirated)",
     "32": "Nissan Silvia K's (S14 Kouki)",
-    "33": "Tommykaira ZZ",
+    "33": "Tommykaira ZZ (roadster)",
     "34": "Toyota Corolla Levin (AE86 liftback)",
     "35": "Toyota Sprinter Trueno (AE86 liftback)",
     "36": "Toyota Corolla Levin (AE86 coupe)",
@@ -71,14 +71,14 @@
     "69": "Honda NSX (NA2, VeilSide Fortune)",
     "70": "Nissan Silvia (PS13)",
     "71": "Nissan Skyline (R32 Zenki sedan)",
-    "72": "NISMO R34 GT-R Z-tune (BNR34)",
+    "72": "Nissan Skyline GT-R Z-tune (BNR34)",
     "73": "Nissan Skyline GT-R V-Spec (BNR34)",
     "74": "Nissan Skyline 25GT Turbo (ER34, NISMO-style)",
-    "75": "NISMO 400R (BCNR33)",
+    "75": "Nissan Skyline GT-R 400R (BCNR33)",
     "76": "Nissan Skyline GT-R NISMO (BNR32)",
     "77": "Nissan Skyline GTS-t (HCR32, NISMO-style)",
     "78": "Nissan Skyline GT-R Speed Wagon (BCNR33)",
-    "79": "A'PEXi A450 (BNR32)",
+    "79": "Nissan Skyline GT-R A'PEXi A450 (BNR32)",
     "80": "Nissan Skyline GT-R (BCNR33, Villain build)"
   },
   "VehicleVariants": {
@@ -100,7 +100,7 @@
     "7": "Toyota X100 (Chaser sedan)",
     "8": "Toyota X100 (Mark II sedan)",
     "9": "Toyota X100 (Cresta sedan)",
-    "10": "Porsche 964 (911 Carrera coupe)",
+    "10": "Porsche 964 (911 Carrera)",
     "11": "Porsche 964 (911 Turbo coupe)",
     "12": "Nissan ER34 (coupe)",
     "13": "Nissan ER34 (sedan)",
@@ -117,7 +117,7 @@
     "24": "Nissan BNR32 (coupe)",
     "25": "Nissan HCR32 (coupe)",
     "26": "Nissan R32 (sedan)",
-    "27": "Nissan BCNR33 (coupe)",
+    "27": "Nissan BCNR33 (Skyline GT-R)",
     "28": "Nissan ECR33 (coupe)",
     "29": "Nissan R33 (sedan)",
     "30": "Nissan BNR34 (coupe)",
@@ -147,6 +147,18 @@
     "54": "Honda NA1 (NSX Sorcery)",
     "55": "Honda NA1 (NSX widebody)",
     "56": "Honda NA2 (NSX VeilSide Fortune)"
+  },
+  "ChassisByModel": {
+    "2": "Nissan RS13 (180SX hatchback)",
+    "3": "Nissan RPS13 (180SX hatchback)",
+    "33": "Tommykaira ZZ (roadster)",
+    "69": "Honda NA2 (NSX VeilSide Fortune)",
+    "70": "Nissan PS13 (Silvia coupe)",
+    "78": "Nissan BCNR33 (Speed Wagon conversion)"
+  },
+  "ChassisByOrigin": {
+    "carorigin_KorschenK6_NARROW_CABRIO_89_93": "Porsche 964 (Carrera Cabriolet)",
+    "carorigin_KorschenK6_WIDE_CABRIO_89_93": "Porsche 964 (Turbo-look Cabriolet)"
   },
   "Engines": {
     "1": "Nissan SR20DET Red Top",

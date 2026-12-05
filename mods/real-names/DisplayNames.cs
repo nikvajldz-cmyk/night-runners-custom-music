@@ -2,7 +2,9 @@ using System;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using PlanetJem.Customization;
+using PlanetJem.Localization;
 using GameLocale = PlanetJem.Localization.Locale;
+using DialogCarSlot = PlanetJem.Localization.DialogContext.__c__DisplayClass13_0;
 
 namespace NR.RealNames;
 
@@ -44,6 +46,22 @@ internal static class CarNames
     }
 
     [HarmonyPostfix]
+    [HarmonyPatch(typeof(carAuction_auctionPaper), nameof(carAuction_auctionPaper.updateData),
+        new[] { typeof(car_overwrite), typeof(int) })]
+    private static void AllowFullAuctionTitle(carAuction_auctionPaper __instance, car_overwrite __0)
+    {
+        var origin = __0?.carOrigin;
+        if (origin == null || !Plugin.Names.Models.ContainsKey((int)origin.modelType))
+            return;
+
+        // Both paper layouts can truncate longer real titles at the stock autosize limits.
+        // A lower minimum gives TMP room to fit them while retaining the stock maximum.
+        var title = __instance.auction_carName?.text_;
+        if (title != null && title.enableAutoSizing && title.fontSizeMin > 95f)
+            title.fontSizeMin = 95f;
+    }
+
+    [HarmonyPostfix]
     [HarmonyPatch(typeof(carStorage_paper), nameof(carStorage_paper.updateData),
         new[] { typeof(int), typeof(int), typeof(homegarageSpot.HouseSaveID) })]
     private static void ModelOnStoragePaper(carStorage_paper __instance)
@@ -67,6 +85,47 @@ internal static class CarNames
             return true;
         __result = name;
         return false;
+    }
+
+    // The dialogue formatter keeps the actual car in its closure. The enum-level
+    // lookup alone cannot distinguish cars that share an authored chassis ID.
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(DialogCarSlot), nameof(DialogCarSlot._Format_b__11))]
+    private static void ChassisInDialogue(DialogCarSlot __instance, ref string __result)
+    {
+        var origin = __instance.playerCar?.carOrigin;
+        if (origin == null)
+            return;
+
+        string asset = AssetName.WithoutCloneSuffix(origin.name);
+        if ((asset != null && Plugin.Names.ChassisByOrigin.TryGetValue(asset, out string name)) ||
+            Plugin.Names.ChassisByModel.TryGetValue((int)origin.modelType, out name))
+            __result = name;
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(DialogService), nameof(DialogService.Resolve), new[] { typeof(string), typeof(DialogContext) })]
+    private static void LiteralModelInDialogue(string __0, ref string __result)
+    {
+        if (string.IsNullOrEmpty(__result))
+            return;
+
+        // These authored EN/RU lines spell out the model instead of using a car token.
+        switch (__0)
+        {
+            case "GCompanyRacerKeisuke_VendettaStartRace2PlayerWin_01":
+            case "GCompanyRacerKeisuke_VendettaStartRace2PlayerWin_02":
+                __result = __result.Replace("Sykina", "Skyline", StringComparison.Ordinal);
+                break;
+            case "EndlessAppealRacerYamato_VendettaStart_02":
+            case "EndlessAppealRacerYamato_VendettaStartRace1PlayerWin_02":
+                __result = __result.Replace("Livisa", "Silvia", StringComparison.Ordinal);
+                break;
+            case "EndlessAppealRacerYamato_VendettaStartRace3PlayerWin_02":
+                __result = __result.Replace("Livisa", "Silvia", StringComparison.Ordinal)
+                    .Replace("Sykina", "Skyline", StringComparison.Ordinal);
+                break;
+        }
     }
 
     [HarmonyPrefix]
