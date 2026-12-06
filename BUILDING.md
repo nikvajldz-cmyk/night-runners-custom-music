@@ -32,6 +32,19 @@ Compress-Archive -Path "$tape/NightTape", "$tape/reshade-shaders", "$tape/README
 
 Перед выпуском проверьте компиляцию шейдера, переключение всех четырёх пресетов и возврат к исходному кадру в Original.
 
+Для Night Tape 1.1.0 соберите оба комплекта в один ZIP. Команды выполняются из корня репозитория:
+
+```powershell
+$tape = 'mods/night-tape'
+$stage = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "night-tape-$([guid]::NewGuid())")).FullName
+Copy-Item -LiteralPath "$tape/NightTape", "$tape/reshade-shaders", "$tape/README-RU.txt", `
+    "$tape/studio/NightTapeStudio", "$tape/studio/README-NIGHT-TAPE-STUDIO-RU.txt" -Destination $stage -Recurse
+Copy-Item -LiteralPath "$tape/studio/reshade-shaders/Shaders/NightTapeStudio.fx" -Destination "$stage/reshade-shaders/Shaders"
+Compress-Archive -Path "$stage/*" -DestinationPath 'NIGHT-RUNNERS-3.3.8-Night-Tape-1.1.0.zip'
+```
+
+Для Studio проверьте открытие панели по Delete, настройку ползунков и сохранение изменений в My Tape.
+
 ## Обновление версии
 
 В плагинах BepInEx версия сборки и атрибут `BepInPlugin` меняются вместе. Для каждой новой версии обновляйте README мода, проверяйте содержимое ZIP и публикуйте отдельный тег в формате `<мод>-v<версия>`. Перед выпуском сверяйте версию игры, запуск без ошибок и работу основной функции.

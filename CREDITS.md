@@ -6,6 +6,7 @@
 | Render Optimizer | Для ускорения сборки больших моделей подключает общий исходник [Game Logic Optimizer](mods/game-logic-optimizer/mod/MeshCombinePatches.cs) в этом репозитории. |
 | Real Names | Марки и модели сопоставлены по игровым идентификаторам и материалам производителей. Ссылки по группам данных находятся в [инструкции Real Names](mods/real-names/README.md). Товарные знаки принадлежат их владельцам. |
 | Night Tape | Шейдер и пресеты разработаны для этого каталога. Эффект запускает [ReShade от crosire и участников проекта](https://reshade.me/). Визуальный референс — [JDM Midnight VHS Mixup](https://www.youtube.com/watch?v=Hh0NR4cMZb4). |
+| Night Tape Studio | Развивает шейдер Night Tape и использует встроенную панель ReShade. Выбор клавиши Delete вдохновлён модом [Project Viewpoint для Project Zomboid](https://steamcommunity.com/sharedfiles/filedetails/?id=3809306528). |
 | Все плагины | Игровые системы, типы и точки интеграции — NIGHT-RUNNERS от [PLANET JEM](https://store.steampowered.com/app/2707900/NIGHTRUNNERS_PROLOGUE/) на [Unity](https://unity.com/). |
 | Загрузчик и связка с IL2CPP | [BepInEx и его авторы](https://github.com/BepInEx/BepInEx), [HarmonyX](https://github.com/BepInEx/HarmonyX), [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop), [MonoMod](https://github.com/MonoMod/MonoMod). |
 | Подготовка среды | [Cpp2IL, SamboyCoding и участники](https://github.com/SamboyCoding/Cpp2IL), [UnityDoorstop](https://github.com/NeighTools/UnityDoorstop) и [.NET, Microsoft и участники](https://github.com/dotnet/runtime). |

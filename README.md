@@ -11,6 +11,7 @@
 | Render Optimizer · Quality 1.3.0 | Штатные графические настройки плюс ускорение сложной сборки машин | [Исходники и инструкция](mods/render-optimizer/) · [Скачать Quality](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.3.0-Quality.zip) |
 | Render Optimizer · MaximumFps 1.2.0 | Сниженная нагрузка от света, теней, трафика и отражений для слабых ПК | [Исходники и инструкция](mods/render-optimizer/) · [Скачать MaximumFps](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.2.0-Maximum-FPS.zip) |
 | Night Tape 1.0.0 | Фильтр старой видеокамеры с тремя режимами VHS и переключением по F8 | [Исходник и инструкция](mods/night-tape/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.0.0) |
+| Night Tape 1.1.0 · Studio | Классические пресеты и панель на Delete с ручной настройкой VHS, зерна, цвета и света | [Инструкция Studio](mods/night-tape/studio/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.1.0) |
 
 ## Установка
 
