@@ -1,5 +1,7 @@
 # Koto Prologue World 0.1.0 Preview
 
+Свет, трафик, гараж и заезды доступны в отдельной [версии 0.2.0 Gameplay Preview](gameplay/).
+
 Переход между **Mount Haruna (Тоге)** и **Koto City** из оригинального пролога внутри одной запущенной **NIGHT-RUNNERS Private Alpha 3.3.8**. Мод переносит текущую машину в South Kiba, подгружает дорожные сектора из локального кэша и сохраняет точку для возврата на Харуну.
 
 [Скачать установочный ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/koto-prologue-v0.1.0-preview/NIGHT-RUNNERS-3.3.8-Koto-Prologue-F7-Preview.zip) · [Инструкция по подготовке кэша](tools/README-PREPARE-RU.md)
