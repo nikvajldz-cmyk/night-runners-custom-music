@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory)]
     [string] $GameDir,
 
-    [ValidateSet('All', 'custom-music', 'any-spec', 'real-names', 'game-logic-optimizer', 'render-optimizer')]
+    [ValidateSet('All', 'custom-music', 'any-spec', 'real-names', 'game-logic-optimizer', 'render-optimizer', 'drive-view', 'native-hud')]
     [string] $Mod = 'All',
 
     [string] $OutputDir = (Join-Path $PSScriptRoot '..' 'dist')
@@ -75,6 +75,24 @@ $projects = [ordered]@{
         Extras = @{
             'BepInEx/config/nr.renderoptimizer.cfg' = 'nr.renderoptimizer.cfg'
         }
+    }
+    'drive-view' = @{
+        Project = 'mod/NR.DriveView.csproj'
+        Archive = 'Drive-View'
+        Suffix = ''
+        Plugin = 'BepInEx/plugins/NR.DriveView/NR.DriveView.dll'
+        Extras = [ordered]@{
+            'NightTapeCamera/02-Drive-View.ini' = 'NightTapeCamera/02-Drive-View.ini'
+            'reshade-shaders/Shaders/NightTapeDriveView.fx' = 'reshade-shaders/Shaders/NightTapeDriveView.fx'
+            'reshade-shaders/Shaders/NightTapeCamcorder.fx' = '../night-tape/camcorder/reshade-shaders/Shaders/NightTapeCamcorder.fx'
+        }
+    }
+    'native-hud' = @{
+        Project = 'mod/NR.NativeHud.csproj'
+        Archive = 'Native-HUD'
+        Suffix = ''
+        Plugin = 'BepInEx/plugins/NR.NativeHud/NR.NativeHud.dll'
+        Extras = @{}
     }
 }
 

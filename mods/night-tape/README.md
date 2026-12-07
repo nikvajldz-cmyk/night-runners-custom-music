@@ -4,6 +4,8 @@
 
 [Скачать установочный ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/night-tape-v1.0.0/NIGHT-RUNNERS-3.3.8-Night-Tape-1.0.0.zip) · [Инструкция в текстовом виде](README-RU.txt)
 
+[Night Tape Studio](studio/) и [Night Tape Camcorder](camcorder/) доступны отдельными версиями.
+
 ## Установка
 
 1. Закройте игру. Если ReShade ещё нет, скачайте обычный установщик с [официального сайта ReShade](https://reshade.me/). Укажите `NIGHT-RUNNERS PRIVATE ALPHA.exe`, выберите **DirectX 10/11/12** и завершите установку. Дополнительные наборы эффектов можно пропустить.

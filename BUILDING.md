@@ -18,7 +18,7 @@ dotnet build mods/custom-music/NR.CustomMusic.csproj -c Release "-p:GameDir=$gam
 pwsh -File tools/Package-Mods.ps1 -GameDir $game
 ```
 
-Готовые ZIP появятся в `dist`. Для одного мода задайте `-Mod custom-music`, `any-spec`, `real-names`, `game-logic-optimizer` или `render-optimizer`. Для самостоятельной установки передайте этот ZIP человеку с рабочим загрузчиком 3.3.8.
+Готовые ZIP появятся в `dist`. Для одного мода задайте `-Mod custom-music`, `any-spec`, `real-names`, `game-logic-optimizer`, `render-optimizer`, `drive-view` или `native-hud`. ZIP Drive View также включает шейдер Camcorder из этого репозитория и требует ReShade при запуске игры.
 
 ## Night Tape
 
@@ -44,6 +44,15 @@ Compress-Archive -Path "$stage/*" -DestinationPath 'NIGHT-RUNNERS-3.3.8-Night-Ta
 ```
 
 Для Studio проверьте открытие панели по Delete, настройку ползунков и сохранение изменений в My Tape.
+
+Camcorder собирается отдельным ZIP из двух пресетов, шейдера и инструкции. В папке `dist` можно хранить готовые архивы всех модов.
+
+```powershell
+$camcorder = 'mods/night-tape/camcorder'
+New-Item -ItemType Directory -Path dist -Force | Out-Null
+Compress-Archive -Path "$camcorder/NightTapeCamera", "$camcorder/reshade-shaders", "$camcorder/README.md" `
+    -DestinationPath 'dist/NIGHT-RUNNERS-3.3.8-Night-Tape-Camcorder-1.0.0.zip'
+```
 
 ## Koto Prologue World
 
