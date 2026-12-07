@@ -45,6 +45,15 @@ Compress-Archive -Path "$stage/*" -DestinationPath 'NIGHT-RUNNERS-3.3.8-Night-Ta
 
 Для Studio проверьте открытие панели по Delete, настройку ползунков и сохранение изменений в My Tape.
 
+## Koto Prologue World
+
+Соберите плагин и упакуйте его отдельно. Кэш карты создаётся локально из исходного архива пролога по [инструкции мода](mods/koto-prologue/).
+
+```powershell
+dotnet build mods/koto-prologue/mod/NR.PrologueWorld.csproj -c Release "-p:GameDir=$game"
+pwsh -File mods/koto-prologue/Package-Koto.ps1
+```
+
 ## Обновление версии
 
 В плагинах BepInEx версия сборки и атрибут `BepInPlugin` меняются вместе. Для каждой новой версии обновляйте README мода, проверяйте содержимое ZIP и публикуйте отдельный тег в формате `<мод>-v<версия>`. Перед выпуском сверяйте версию игры, запуск без ошибок и работу основной функции.

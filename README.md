@@ -12,6 +12,7 @@
 | Render Optimizer · MaximumFps 1.2.0 | Сниженная нагрузка от света, теней, трафика и отражений для слабых ПК | [Исходники и инструкция](mods/render-optimizer/) · [Скачать MaximumFps](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.2.0-Maximum-FPS.zip) |
 | Night Tape 1.0.0 | Фильтр старой видеокамеры с тремя режимами VHS и переключением по F8 | [Исходник и инструкция](mods/night-tape/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.0.0) |
 | Night Tape 1.1.0 · Studio | Классические пресеты и панель на Delete с ручной настройкой VHS, зерна, цвета и света | [Инструкция Studio](mods/night-tape/studio/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.1.0) |
+| Koto Prologue World 0.1.0 Preview | Свободная езда в Koto City и переход Харуна ↔ Кото по F7 | [Исходники и инструкция](mods/koto-prologue/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/koto-prologue-v0.1.0-preview) |
 
 ## Установка
 
@@ -20,6 +21,7 @@
 1. Для модов на BepInEx понадобится своя копия игры 3.3.8 и **BepInEx 6 IL2CPP x64** с рабочими interop-сборками для этой игры и metadata v111.
 2. Скачайте архив выбранного мода, закройте игру и распакуйте его в папку с `NIGHT-RUNNERS PRIVATE ALPHA.exe`.
 3. Для Render Optimizer выберите один архив. Если оба профиля нужны в одной установке, DLL 1.3.0 умеет переключать профиль через `BepInEx/config/nr.renderoptimizer.cfg` после перезапуска игры.
+4. Для Koto Prologue World подготовьте локальный кэш из своего ZIP пролога по [инструкции](mods/koto-prologue/).
 
 Оба архива Render Optimizer используют один идентификатор плагина. Масштаб рендера выбирается в самой игре через **Graphics → Render scale**. Game Logic Optimizer уже встроен в Quality и MaximumFps, а отдельный архив подходит для самостоятельной установки.
 
