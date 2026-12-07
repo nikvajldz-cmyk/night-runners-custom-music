@@ -14,7 +14,7 @@ using UnityEngine.Bindings;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
-[BepInPlugin("nr.prologue.world", "Koto Prologue World", "0.3.0")]
+[BepInPlugin("nr.prologue.world", "Koto Prologue World", "0.4.0")]
 public sealed class KotoGeometryProbe : BasePlugin
 {
     internal static ManualLogSource Trace = null!;

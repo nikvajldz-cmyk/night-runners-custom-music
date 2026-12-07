@@ -64,6 +64,7 @@ public sealed class KotoArakawaRace : IDisposable
     public bool Settled { get; private set; }
     public RacePhase Phase { get; private set; }
     public string CourseName => native.Course.Name;
+    internal KotoRaceCourse NavigationCourse => native.Course;
     public RaceId RaceId => native.Course.Id;
     public string OpponentName => native.OpponentName;
     public string Status { get; private set; }
@@ -336,6 +337,9 @@ public sealed class KotoArakawaRace : IDisposable
     private static bool Same(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase first,
         Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase second) =>
         first is not null && second is not null && first.Pointer == second.Pointer;
+
+    internal static bool OwnsPracticeHost(RaceHost host) => current is { disposed: false } practice &&
+        practice.InCurrentVisit() && practice.native.TryGetActiveHost(out var active) && Same(active, host);
 
     private void StabilizeSprintCountdown(RacePhase phase)
     {

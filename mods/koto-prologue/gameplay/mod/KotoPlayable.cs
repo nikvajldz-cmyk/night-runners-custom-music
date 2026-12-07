@@ -96,13 +96,17 @@ internal static class KotoPlayable
                 log.LogError($"Koto practice races could not be attached: {error}");
             }
         }
+        KotoNavigation.Initialize(config, log, content, raceEnabled);
     }
 
     internal static void Tick(KotoGeometryBehaviour importer)
     {
         geometry = importer;
-        if (!KotoTatsumiMeetspot.HasControl) KotoSouthKibaGarage.Tick(importer);
-        if (!KotoSouthKibaGarage.HasControl) KotoTatsumiMeetspot.Tick(importer);
+        if (!KotoNavigation.FullMapOpen)
+        {
+            if (!KotoTatsumiMeetspot.HasControl) KotoSouthKibaGarage.Tick(importer);
+            if (!KotoSouthKibaGarage.HasControl) KotoTatsumiMeetspot.Tick(importer);
+        }
         var frame = importer.MapFrame;
         var game = GodConstant.Instance;
         var world = game?.floatingPoint_drivingScene;
@@ -113,6 +117,10 @@ internal static class KotoPlayable
             raceOffered = false;
             return;
         }
+
+        var inside = KotoSouthKibaGarage.HasControl || KotoTatsumiMeetspot.HasControl;
+        KotoNavigation.Tick(frame, game, player, inside,
+            race is { Settled: false, ReturningToKoto: false } ? race.NavigationCourse : null);
 
         KotoBakedLighting.Tick();
         if (lighting != null)
@@ -138,7 +146,7 @@ internal static class KotoPlayable
             TickRace();
             return;
         }
-        if (KotoSouthKibaGarage.HasControl || KotoTatsumiMeetspot.HasControl)
+        if (inside)
         {
             roadside?.Cancel();
             traffic?.Pause();
@@ -147,11 +155,23 @@ internal static class KotoPlayable
         if (game.gameIsPaused) return;
         if (player && !world.player_changeScene)
             traffic?.Tick(frame, player);
+        if (KotoNavigation.FullMapOpen) return;
         TickRoadside(world, frame);
         if (raceEnabled && roadside?.IsTrialRunning != true) OfferRace(world, frame, pressed);
     }
 
     internal static void CaptureHarunaTraffic() => traffic?.CaptureHaruna();
+
+    internal static bool IsLocationActionKey(string label) => label == KotoSouthKibaGarage.KeyName ||
+        label == KotoTatsumiMeetspot.KeyName || label == raceKeyName || label == $"F{roadsideKey}";
+
+    internal static void BeginArrivalPreparation()
+    {
+        KotoNavigation.BeginPreparation();
+        KotoGeometryBehaviour.BeginInteriorPreparation(KotoGeometryProbe.GameplayContentPath);
+    }
+
+    internal static bool PrepareArrivalContent() => KotoGeometryBehaviour.FinishInteriorPreparation() & KotoNavigation.PrepareArrival();
 
 
     internal static void AddInteriorLights(Transform frame, string id) => lighting?.AddInterior(frame, id);
@@ -172,6 +192,7 @@ internal static class KotoPlayable
 
     internal static bool BeforeMapReturn()
     {
+        KotoNavigation.CloseFullMap();
         if (race is { Settled: false })
         {
             try { race.RequestReturnToKoto(); }
@@ -205,6 +226,7 @@ internal static class KotoPlayable
 
     private static void StopRoadFeatures()
     {
+        KotoNavigation.EndVisit();
         try { race?.Dispose(); }
         catch (Exception error) { log.LogWarning(error); }
         finally { race = null; }

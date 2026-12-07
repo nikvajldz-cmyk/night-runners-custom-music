@@ -15,7 +15,7 @@ using PlanetJem.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[BepInPlugin("nr.prologue.switch", "Koto Prologue Switch", "0.3.0")]
+[BepInPlugin("nr.prologue.switch", "Koto Prologue Switch", "0.4.0")]
 public sealed class PrologueSwitch : BasePlugin
 {
     internal static ManualLogSource Trace;
@@ -146,7 +146,11 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     internal bool CanMountPrologueGeometry => (phase == Phase.PreparingDonor && CurtainReady(Time.realtimeSinceStartup)) ||
         phase is Phase.HidingHaruna or Phase.SettlingDonor or Phase.Prologue;
 
-    private void OnGUI() => curtain.Draw();
+    private void OnGUI()
+    {
+        if (phase == Phase.Prologue) KotoNavigation.Draw();
+        curtain.Draw();
+    }
 
     private void Update()
     {
@@ -287,6 +291,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
             return;
         }
 
+
         transfer = new Transfer
         {
             Game = game,
@@ -324,6 +329,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     {
         if (!CurtainReady(now)) return;
         if (!SameVehicle()) throw new InvalidOperationException("The transition lost the preserved Mount Haruna car.");
+        KotoPlayable.BeginArrivalPreparation();
         if (donor == null || start == null)
         {
             if (now >= deadline) throw new TimeoutException("The original Prologue geometry is unavailable.");
@@ -404,6 +410,8 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         if (Time.frameCount < readyFrame || !TryGround(transfer.Body.position, transfer.Car, true, out _)) return;
         if (!PrologueSwitch.IsPrologueActive)
         {
+            SetCurtainStage("Карта и локации Кото", .92f);
+            if (!KotoPlayable.PrepareArrivalContent()) return;
             PrologueSwitch.PublishVisit(true);
             readyFrame = Time.frameCount + 2;
             arrivalLightingDeadline = Math.Min(deadline - .2f, now + 4.5f);
@@ -418,7 +426,10 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         phase = Phase.Prologue;
         offRoadSince = -1f;
         CloseCurtain();
-        Notify($"Prologue road loaded. Stop and press {PrologueSwitch.KeyName} to return.");
+        if (KotoNavigation.IsReady)
+            Notify($"Кото · {KotoNavigation.MapKeyLabel} карта · {PrologueSwitch.KeyName} назад");
+        else
+            Notify($"Кото загружен · {PrologueSwitch.KeyName} назад");
     }
 
     private void RequestReturn()

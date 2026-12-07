@@ -6,7 +6,7 @@
     <Core>$(GameDir)\BepInEx\core</Core>
     <Interop>$(GameDir)\BepInEx\interop</Interop>
     <AssemblyName>NR.PrologueWorld</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(Core)\BepInEx.Core.dll" Private="false" />

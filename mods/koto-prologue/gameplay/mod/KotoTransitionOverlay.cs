@@ -39,10 +39,12 @@ internal sealed class KotoTransitionOverlay
     {
         if (!visible || Event.current?.type != (EventType)EventType.Repaint) return;
         var previousColor = GUI.color;
+        var previousBackground = GUI.backgroundColor;
         var previousDepth = GUI.depth;
         try
         {
             GUI.depth = -10000;
+            GUI.backgroundColor = Color.white;
             float width = Screen.width;
             float height = Screen.height;
             if (width <= 0f || height <= 0f) return;
@@ -78,12 +80,13 @@ internal sealed class KotoTransitionOverlay
             if (!loggedDrawError)
             {
                 loggedDrawError = true;
-                PrologueSwitch.Trace.LogWarning($"F7 loading curtain: {error.Message}");
+                PrologueSwitch.Trace.LogWarning($"F7 loading curtain: {error}");
             }
         }
         finally
         {
             GUI.color = previousColor;
+            GUI.backgroundColor = previousBackground;
             GUI.depth = previousDepth;
         }
     }
@@ -93,9 +96,5 @@ internal sealed class KotoTransitionOverlay
         alignment = (TextAnchor)TextAnchor.MiddleCenter
     };
 
-    private static void Paint(Rect area, Color color)
-    {
-        GUI.color = color;
-        GUI.DrawTexture(area, Texture2D.whiteTexture);
-    }
+    private static void Paint(Rect area, Color color) => KotoMapGui.Fill(area, color);
 }
