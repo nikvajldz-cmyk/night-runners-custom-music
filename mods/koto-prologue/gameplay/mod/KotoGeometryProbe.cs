@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
@@ -12,11 +14,12 @@ using UnityEngine.Bindings;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
-[BepInPlugin("nr.prologue.world", "Koto Prologue World", "0.2.0")]
+[BepInPlugin("nr.prologue.world", "Koto Prologue World", "0.3.0")]
 public sealed class KotoGeometryProbe : BasePlugin
 {
     internal static ManualLogSource Trace = null!;
     internal static string ContentPath;
+    internal static bool StreamingDiagnostics;
     internal static string GameplayContentPath
     {
         get
@@ -32,6 +35,8 @@ public sealed class KotoGeometryProbe : BasePlugin
         var content = Config.Bind("Map", "ContentDirectory", "BepInEx/plugins/KotoPrologue/Content",
             "Local cache derived from Prologue 1.139, containing koto-sector-index.json and sector-caches.");
         ContentPath = Path.GetFullPath(content.Value, Paths.GameRootPath);
+        StreamingDiagnostics = Config.Bind("Map", "StreamingDiagnostics", false,
+            "Log per-sector streaming stages and native upload timings.").Value;
         KotoPlayable.Initialize(Config, Log, GameplayContentPath);
         ClassInjector.RegisterTypeInIl2Cpp<KotoGeometryBehaviour>();
         AddComponent<KotoGeometryBehaviour>();
@@ -134,9 +139,11 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
         UpdateMountedWorld();
         KotoPlayable.Tick(this);
         if (pendingManifest == null) return;
+        if (!PrologueSwitch.CanMountPrologueGeometry) return;
         var game = GodConstant.Instance;
         if (game == null || (int)game.scene_currentType != GodConstant.Scene_currentType.FREEROAM ||
-            game.floatingPoint_drivingScene?.playerCar == null || game.floatingPoint_drivingScene.player_changeScene)
+            game.floatingPoint_drivingScene?.playerCar == null
+            )
             return;
         var manifest = pendingManifest;
         pendingManifest = null;
@@ -167,7 +174,20 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
         var colliders = new List<(Collider Collider, LoadedMesh Source)>();
         int meshCount = 0, rendered = 0, materialCount = 0;
         var seedObjects = new List<UnityEngine.Object>();
-        var seed = MountSector(root.transform, manifestPath, manifest, colliders, seedObjects, ref meshCount, ref rendered, ref materialCount);
+        var seedTextures = new List<string>();
+        GameObject seed;
+        try
+        {
+            KotoBakedLighting.Prefetch(manifest.SectorId);
+            seed = MountSector(root.transform, manifestPath, manifest, colliders, seedObjects, ref meshCount, ref rendered,
+                ref materialCount, (cache, source) => AcquireTextureNow(cache, manifest.SectorId, source, seedTextures));
+        }
+        catch
+        {
+            ReleaseTextureReferences(seedTextures, seedObjects);
+            DestroyOwned(seedObjects);
+            throw;
+        }
         var supplement = Path.Combine(KotoGeometryProbe.GameplayContentPath, "master-road", "manifest.json");
         if (File.Exists(supplement))
         {
@@ -190,7 +210,7 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
                 KotoGeometryProbe.Trace.LogWarning($"Koto supplementary road cache skipped: {error.Message}");
             }
         }
-        StoreInitialSector(root, seed, seedObjects, manifest.SectorId);
+        StoreInitialSector(root, seed, seedObjects, seedTextures, manifest.SectorId);
         var extras = Environment.GetEnvironmentVariable("NR_GEOMETRY_EXTRA_MANIFESTS");
         if (!string.IsNullOrWhiteSpace(extras))
             foreach (var item in extras.Split(Path.PathSeparator, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
@@ -241,7 +261,7 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
 
     private static GameObject MountSector(Transform root, string manifestPath, GeometryManifest manifest,
         List<(Collider Collider, LoadedMesh Source)> colliders, List<UnityEngine.Object> ownership,
-        ref int meshCount, ref int rendered, ref int materialCount)
+        ref int meshCount, ref int rendered, ref int materialCount, Func<string, SourceTexture, Texture2D> acquireTexture = null)
     {
         var cache = Path.GetDirectoryName(manifestPath)!;
         var sector = new GameObject(Path.GetFileName(cache));
@@ -272,7 +292,7 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
             collider.isTrigger = primitive.IsTrigger;
             colliders.Add((collider, null));
         }
-        var surfaces = KotoSurfaceMaterials.Load(cache, manifest.Textures, manifest.Materials, ownership);
+        var surfaces = KotoSurfaceMaterials.Load(cache, manifest.Textures, manifest.Materials, ownership, acquireTexture);
         var lightmapRenderers = KotoBakedLighting.Enabled ? new Dictionary<(string, string), MeshRenderer>() : null;
 
         foreach (var instance in manifest.Instances)
@@ -338,78 +358,108 @@ public sealed partial class KotoGeometryBehaviour : MonoBehaviour
         }
     }
 
+    private sealed class MeshSource
+    {
+        internal Vector3[] Positions;
+        internal int[] Indices;
+        internal Vector3[] Normals;
+        internal Vector2[] Uv;
+        internal Color[] Colors;
+    }
+
     private static LoadedMesh ReadMesh(string cache, GeometryEntry entry)
+    {
+        var data = ReadMeshSource(cache, entry, true, CancellationToken.None);
+        return new LoadedMesh(BuildNativeMesh(entry, data, true), data.Positions, data.Indices);
+    }
+
+    private static MeshSource ReadMeshSource(string cache, GeometryEntry entry, bool visual, CancellationToken token)
     {
         if (entry.VertexCount is <= 0 or > 2_000_000 || entry.IndexCount is <= 0 or > 12_000_000 || entry.IndexCount % 3 != 0)
             throw new InvalidDataException($"Unexpected geometry size for {entry.Id}.");
-
-        var positions = new Vector3[entry.VertexCount];
-        using (var reader = OpenExact(cache, entry.PositionFile, (long)entry.VertexCount * sizeof(float) * 3))
+        token.ThrowIfCancellationRequested();
+        var result = new MeshSource
         {
-            for (var i = 0; i < positions.Length; i++)
-            {
-                positions[i] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                if (!IsFinite(positions[i])) throw new InvalidDataException($"Invalid mesh coordinate {entry.Id}.");
-            }
-        }
-
-        var triangles = new int[entry.IndexCount];
-        using (var reader = OpenExact(cache, entry.IndexFile, (long)entry.IndexCount * sizeof(int)))
+            Positions = ReadAttribute<Vector3>(cache, entry.PositionFile, entry.VertexCount, 3),
+            Indices = ReadAttribute<int>(cache, entry.IndexFile, entry.IndexCount, 1)
+        };
+        foreach (var position in result.Positions)
+            if (!IsFinite(position)) throw new InvalidDataException($"Invalid mesh coordinate {entry.Id}.");
+        foreach (var index in result.Indices)
+            if ((uint)index >= result.Positions.Length) throw new InvalidDataException($"Invalid mesh index {entry.Id}.");
+        token.ThrowIfCancellationRequested();
+        if (visual)
         {
-            for (var i = 0; i < triangles.Length; i++)
-            {
-                triangles[i] = reader.ReadInt32();
-                if ((uint)triangles[i] >= positions.Length) throw new InvalidDataException($"Invalid mesh index {entry.Id}.");
-            }
+            if (!string.IsNullOrEmpty(entry.NormalFile)) result.Normals = ReadAttribute<Vector3>(cache, entry.NormalFile, entry.VertexCount, 3);
+            if (!string.IsNullOrEmpty(entry.Uv0File)) result.Uv = ReadAttribute<Vector2>(cache, entry.Uv0File, entry.VertexCount, 2);
+            if (!string.IsNullOrEmpty(entry.ColorFile)) result.Colors = ReadAttribute<Color>(cache, entry.ColorFile, entry.VertexCount, 4);
         }
-
-        var mesh = new Mesh();
-        if (positions.Length > ushort.MaxValue) mesh.indexFormat = (IndexFormat)IndexFormat.UInt32;
-        mesh.vertices = new Il2CppStructArray<Vector3>(positions);
-        var nativeIndices = new Il2CppStructArray<int>(triangles);
-        if (entry.Submeshes.Length == 0)
-            mesh.triangles = nativeIndices;
-        else
-        {
-            mesh.subMeshCount = entry.Submeshes.Length;
-            int start = 0;
-            for (var i = 0; i < entry.Submeshes.Length; i++)
-            {
-                var range = entry.Submeshes[i];
-                if (range.StartIndex != start || range.IndexCount <= 0 || range.IndexCount % 3 != 0 || range.IndexCount > triangles.Length - start)
-                    throw new InvalidDataException($"Invalid original submesh layout for {entry.Id}.");
-                mesh.SetTriangles(nativeIndices, start, range.IndexCount, i, false, 0);
-                start += range.IndexCount;
-            }
-            if (start != triangles.Length) throw new InvalidDataException($"Incomplete submesh layout for {entry.Id}.");
-        }
-
-        if (string.IsNullOrEmpty(entry.NormalFile))
-            mesh.RecalculateNormals();
-        else
-            mesh.normals = ReadAttribute(cache, entry.NormalFile, positions.Length, 3,
-                reader => new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()));
-        if (!string.IsNullOrEmpty(entry.Uv0File))
-            mesh.uv = ReadAttribute(cache, entry.Uv0File, positions.Length, 2,
-                reader => new Vector2(reader.ReadSingle(), reader.ReadSingle()));
-        if (!string.IsNullOrEmpty(entry.ColorFile))
-            mesh.colors = ReadAttribute(cache, entry.ColorFile, positions.Length, 4,
-                reader => new Color(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()));
-        mesh.RecalculateBounds();
-        long indexCount = 0;
-        for (int i = 0; i < mesh.subMeshCount; i++) indexCount += mesh.GetIndexCount(i);
-        if (mesh.vertexCount != positions.Length || indexCount != triangles.Length)
-            throw new InvalidOperationException($"Unity did not retain the original geometry for {entry.Id}.");
-        return new LoadedMesh(mesh, positions, triangles);
+        return result;
     }
 
-    private static Il2CppStructArray<T> ReadAttribute<T>(string cache, string name, int count, int components, Func<BinaryReader, T> read)
+    private static Mesh BuildNativeMesh(GeometryEntry entry, MeshSource source, bool visual)
+    {
+        var positions = source.Positions;
+        var triangles = source.Indices;
+        var mesh = new Mesh();
+        try
+        {
+            if (positions.Length > ushort.MaxValue) mesh.indexFormat = (IndexFormat)IndexFormat.UInt32;
+            mesh.vertices = new Il2CppStructArray<Vector3>(positions);
+            var nativeIndices = new Il2CppStructArray<int>(triangles);
+            if (entry.Submeshes.Length == 0)
+                mesh.triangles = nativeIndices;
+            else
+            {
+                mesh.subMeshCount = entry.Submeshes.Length;
+                int start = 0;
+                for (var i = 0; i < entry.Submeshes.Length; i++)
+                {
+                    var range = entry.Submeshes[i];
+                    if (range.StartIndex != start || range.IndexCount <= 0 || range.IndexCount % 3 != 0 || range.IndexCount > triangles.Length - start)
+                        throw new InvalidDataException($"Invalid original submesh layout for {entry.Id}.");
+                    mesh.SetTriangles(nativeIndices, start, range.IndexCount, i, false, 0);
+                    start += range.IndexCount;
+                }
+                if (start != triangles.Length) throw new InvalidDataException($"Incomplete submesh layout for {entry.Id}.");
+            }
+
+            if (visual)
+            {
+                if (source.Normals == null) mesh.RecalculateNormals();
+                else mesh.normals = new Il2CppStructArray<Vector3>(source.Normals);
+                if (source.Uv != null) mesh.uv = new Il2CppStructArray<Vector2>(source.Uv);
+                if (source.Colors != null) mesh.colors = new Il2CppStructArray<Color>(source.Colors);
+            }
+            mesh.RecalculateBounds();
+            long indexCount = 0;
+            for (int i = 0; i < mesh.subMeshCount; i++) indexCount += mesh.GetIndexCount(i);
+            if (mesh.vertexCount != positions.Length || indexCount != triangles.Length)
+                throw new InvalidOperationException($"Unity did not retain the original geometry for {entry.Id}.");
+            return mesh;
+        }
+        catch
+        {
+            UnityEngine.Object.Destroy(mesh);
+            throw;
+        }
+    }
+
+    private static T[] ReadAttribute<T>(string cache, string name, int count, int components)
         where T : unmanaged
     {
         using var reader = OpenExact(cache, name, (long)count * sizeof(float) * components);
         var values = new T[count];
-        for (var i = 0; i < count; i++) values[i] = read(reader);
-        return new Il2CppStructArray<T>(values);
+        var remaining = MemoryMarshal.AsBytes(values.AsSpan());
+        if (!BitConverter.IsLittleEndian || remaining.Length != reader.BaseStream.Length)
+            throw new InvalidDataException($"Unexpected native attribute layout for {name}.");
+        while (!remaining.IsEmpty)
+        {
+            int countRead = reader.BaseStream.Read(remaining);
+            if (countRead == 0) throw new EndOfStreamException(name);
+            remaining = remaining.Slice(countRead);
+        }
+        return values;
     }
 
     private static BinaryReader OpenExact(string cache, string name, long length)

@@ -27,37 +27,47 @@ internal sealed class SourceTexture
     public string PngFile { get; set; } = "";
     public int Width { get; set; }
     public int Height { get; set; }
+    public string OriginalPixelBytesSha256 { get; set; } = "";
 }
 
 internal static class KotoSurfaceMaterials
 {
-    internal static Dictionary<string, Material> Load(string cache, SourceTexture[] sources, SourceSurface[] surfaces, List<UnityEngine.Object> ownership)
+    internal static Dictionary<string, Material> Load(string cache, SourceTexture[] sources, SourceSurface[] surfaces,
+        List<UnityEngine.Object> ownership, Func<string, SourceTexture, Texture2D> acquireTexture = null)
     {
         var result = new Dictionary<string, Material>(StringComparer.Ordinal);
         if (surfaces.Length == 0) return result;
 
-        var shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) throw new InvalidOperationException("An active URP Lit shader is required for original Koto materials.");
+        var shader = FindShader();
         var textures = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
         foreach (var item in sources)
         {
-            var texture = LoadTexture(cache, item);
-            ownership.Add(texture);
+            var texture = acquireTexture == null ? LoadTexture(cache, item) : acquireTexture(cache, item);
+            if (acquireTexture == null) ownership.Add(texture);
             textures.Add(item.Id, texture);
         }
 
-        var alphaClip = Property("_AlphaClip");
-        var cutoff = Property("_Cutoff");
-        var emissionColor = Property("_EmissionColor");
-        var emissionMap = Property("_EmissionMap");
-        var surface = Property("_Surface");
-        var sourceBlend = Property("_SrcBlend");
-        var destinationBlend = Property("_DstBlend");
-        var writeDepth = Property("_ZWrite");
         foreach (var item in surfaces)
         {
-            var material = new Material(shader) { name = item.Name };
+            var material = CreateMaterial(shader, item, textures);
             ownership.Add(material);
+            result.Add(item.Id, material);
+        }
+        KotoGeometryProbe.Trace.LogInfo($"KOTO GEOMETRY applied {result.Count} material bindings and {textures.Count} original textures through {shader.name}.");
+        return result;
+    }
+
+    internal static Shader FindShader()
+    {
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        return shader != null ? shader : throw new InvalidOperationException("An active URP Lit shader is required for original Koto materials.");
+    }
+
+    internal static Material CreateMaterial(Shader shader, SourceSurface item, Dictionary<string, Texture2D> textures)
+    {
+        var material = new Material(shader) { name = item.Name };
+        try
+        {
             material.color = ColorValue(item.BaseColor, Color.white);
             if (!string.IsNullOrEmpty(item.BaseTextureId)) material.mainTexture = textures[item.BaseTextureId];
             if (item.TextureScale?.Length == 2) material.mainTextureScale = new Vector2(item.TextureScale[0], item.TextureScale[1]);
@@ -66,47 +76,76 @@ internal static class KotoSurfaceMaterials
             var emission = ColorValue(item.EmissionColor, Color.black);
             if (Math.Max(emission.r, Math.Max(emission.g, emission.b)) > 0f || !string.IsNullOrEmpty(item.EmissionTextureId))
             {
-                material.SetColor(emissionColor, emission);
-                if (!string.IsNullOrEmpty(item.EmissionTextureId)) material.SetTexture(emissionMap, textures[item.EmissionTextureId]);
+                material.SetColor(Property("_EmissionColor"), emission);
+                if (!string.IsNullOrEmpty(item.EmissionTextureId)) material.SetTexture(Property("_EmissionMap"), textures[item.EmissionTextureId]);
                 Enable(material, "_EMISSION");
             }
             if (item.SurfaceMode is >= 2f || item.RenderQueue is >= 3000)
             {
-                material.SetFloat(surface, 1f);
-                material.SetFloat(sourceBlend, 5f);
-                material.SetFloat(destinationBlend, 10f);
-                material.SetFloat(writeDepth, 0f);
+                material.SetFloat(Property("_Surface"), 1f);
+                material.SetFloat(Property("_SrcBlend"), 5f);
+                material.SetFloat(Property("_DstBlend"), 10f);
+                material.SetFloat(Property("_ZWrite"), 0f);
                 material.renderQueue = 3000;
                 Enable(material, "_SURFACE_TYPE_TRANSPARENT");
             }
             else if (item.SurfaceMode is 1f || item.RenderQueue is >= 2450)
             {
-                material.SetFloat(alphaClip, 1f);
-                material.SetFloat(cutoff, item.Cutoff ?? 0.5f);
+                material.SetFloat(Property("_AlphaClip"), 1f);
+                material.SetFloat(Property("_Cutoff"), item.Cutoff ?? 0.5f);
                 material.renderQueue = 2450;
                 Enable(material, "_ALPHATEST_ON");
             }
-            result.Add(item.Id, material);
+            return material;
         }
-        KotoGeometryProbe.Trace.LogInfo($"KOTO GEOMETRY applied {result.Count} material bindings and {textures.Count} original textures through {shader.name}.");
-        return result;
+        catch
+        {
+            UnityEngine.Object.Destroy(material);
+            throw;
+        }
     }
 
-    private static Texture2D LoadTexture(string cache, SourceTexture source)
+    internal static Texture2D LoadTexture(string cache, SourceTexture source)
     {
-        var file = source.PngFile;
-        if (string.IsNullOrWhiteSpace(file) || Path.GetFileName(file) != file || source.Width is <= 0 or > 8192 || source.Height is <= 0 or > 8192)
-            throw new InvalidDataException($"Invalid original texture cache entry {source.Id}.");
-        var filePath = Path.Combine(cache, file);
-        if (new FileInfo(filePath).Length > 96L * 1024L * 1024L)
-            throw new InvalidDataException($"Original texture exceeded the probe size limit {source.Id}.");
-        var image = File.ReadAllBytes(filePath);
+        var image = File.ReadAllBytes(TexturePath(cache, source));
         var texture = new Texture2D(2, 2, (TextureFormat)TextureFormat.RGBA32, true, false) { name = source.Name };
         if (!ImageConversion.LoadImage(texture, new Il2CppStructArray<byte>(image), true))
             throw new InvalidDataException($"Unity could not decode original texture cache entry {source.Id}.");
         if (texture.width != source.Width || texture.height != source.Height)
             throw new InvalidDataException($"Original texture dimensions changed for {source.Id}.");
         return texture;
+    }
+
+    internal static string TexturePath(string cache, SourceTexture source)
+    {
+        var file = source.PngFile;
+        if (string.IsNullOrWhiteSpace(file) || Path.GetFileName(file) != file || file is "." or ".." ||
+            source.Width is <= 0 or > 8192 || source.Height is <= 0 or > 8192)
+            throw new InvalidDataException($"Invalid original texture cache entry {source.Id}.");
+        var filePath = Path.Combine(cache, file);
+        if (new FileInfo(filePath).Length > 96L * 1024L * 1024L)
+            throw new InvalidDataException($"Original texture exceeded the probe size limit {source.Id}.");
+        return filePath;
+    }
+
+    internal static unsafe Texture2D UploadTexture(SourceTexture source, byte[] pixels)
+    {
+        var texture = new Texture2D(source.Width, source.Height, (TextureFormat)TextureFormat.RGBA32, true, false) { name = source.Name };
+        try
+        {
+            fixed (byte* data = pixels)
+            {
+                if (!Texture2D.SetPixelDataImpl_Injected(texture.m_CachedPtr, (IntPtr)data, 0, 1, pixels.Length, 0))
+                    throw new InvalidDataException($"Unity rejected the decoded pixels for {source.Id}.");
+            }
+            texture.Apply(true, true);
+            return texture;
+        }
+        catch
+        {
+            UnityEngine.Object.Destroy(texture);
+            throw;
+        }
     }
 
     internal static unsafe int Property(string name)

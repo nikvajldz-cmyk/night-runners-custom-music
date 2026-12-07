@@ -126,7 +126,16 @@ internal sealed class KotoRaceCourse
         },
         new[] { "C1_AREA_TUNNEL_LOWER_CORNER_2", "C1_AREA_TUNNEL_LOWER_JCT", "C1_AREA_0,8", "C1_AREA_0" });
 
-    internal static readonly KotoRaceCourse[] Enabled = { Arakawa, Toyosu };
+    internal static KotoRaceCourse[] Enabled { get; private set; } = new[] { Arakawa, Toyosu };
+
+    internal static void UseOriginalSprints(KotoRaceCourse[] sprints)
+    {
+        var available = new KotoRaceCourse[sprints.Length + 2];
+        available[0] = Arakawa;
+        available[1] = Toyosu;
+        sprints.CopyTo(available, 2);
+        Enabled = available;
+    }
 }
 
 /// <summary>
@@ -392,10 +401,12 @@ public sealed class KotoRaceRegistration : IDisposable
         route.bakedStepMeters_ = 2f;
 
         var midpoint = course.Approach;
-        AppendPoint(route, map.TransformPoint(midpoint));
-        AppendPoint(route, map.TransformPoint(Vector3.Lerp(midpoint, course.Waypoints[0], 0.05f)));
+        var halfWidth = course.RaceType == (car_AIRacer.RaceType)car_AIRacer.RaceType.sprint
+            ? ((int)course.Id == KotoOriginalSprintCatalog.CityEastLoopRaceId ? 1.8f : 2f) : PrototypeHalfWidth;
+        AppendPoint(route, map.TransformPoint(midpoint), halfWidth);
+        AppendPoint(route, map.TransformPoint(Vector3.Lerp(midpoint, course.Waypoints[0], 0.05f)), halfWidth);
         foreach (var point in course.Waypoints)
-            AppendPoint(route, map.TransformPoint(point));
+            AppendPoint(route, map.TransformPoint(point), halfWidth);
         trace?.Invoke("course: rebuild the stock route");
         route.Rebuild();
         if (!route.HasBakedPath || route.Length * route.transform.lossyScale.x < 1200f)
@@ -457,11 +468,11 @@ public sealed class KotoRaceRegistration : IDisposable
         gates.checkpoints_.Add(checkpoint);
     }
 
-    private static void AppendPoint(RaceRoute route, Vector3 point)
+    private static void AppendPoint(RaceRoute route, Vector3 point, float halfWidth)
     {
         route.controlPoints_.Add(route.transform.InverseTransformPoint(point));
-        route.controlLeftWidths_.Add(PrototypeHalfWidth);
-        route.controlRightWidths_.Add(PrototypeHalfWidth);
+        route.controlLeftWidths_.Add(halfWidth);
+        route.controlRightWidths_.Add(halfWidth);
     }
 
     private static void AddSlot(RaceStartGrid grid, Transform map, KotoRacePose pose, RaceStartSlotMask slot, Action<string> trace)

@@ -38,11 +38,15 @@ def light_points(assets, scene_id):
         pose = poses(transform.path_id)
         if not pose.active:
             continue
+        shadow = light['m_Shadows']
         yield {
             'name': owner['m_Name'], 'id': str(handle.path_id), 'type': light['m_Type'],
             'position': pose.position, 'rotation': pose.rotation, 'color': rgba(light['m_Color']),
             'intensity': light['m_Intensity'], 'range': light['m_Range'], 'spotAngle': light['m_SpotAngle'],
             'cullingMask': light['m_CullingMask']['m_Bits'] & 0xffffffff,
+            'shadowType': shadow['m_Type'], 'shadowStrength': shadow['m_Strength'],
+            'shadowBias': shadow['m_Bias'], 'shadowNormalBias': shadow['m_NormalBias'],
+            'shadowNearPlane': shadow['m_NearPlane'],
         }
 
 
@@ -94,6 +98,7 @@ def export_koto_lighting(assets, content):
         'ambientEquator': rgba(settings['m_AmbientEquatorColor']),
         'ambientGround': rgba(settings['m_AmbientGroundColor']),
         'ambientIntensity': settings['m_AmbientIntensity'],
+        'ambientMode': settings['m_AmbientMode'],
         'reflectionIntensity': settings['m_ReflectionIntensity'],
         'sky': export_sky(assets, directory, scene, settings),
         'world': list(light_points(assets, 'level2')),

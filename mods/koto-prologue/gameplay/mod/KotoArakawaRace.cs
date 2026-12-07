@@ -35,6 +35,9 @@ public sealed class KotoArakawaRace : IDisposable
     private bool sawStaging;
     private bool disposed;
     private bool exitScheduled;
+    private Rigidbody countdownBody;
+    private RigidbodyConstraints countdownConstraints;
+    private bool reportedCountdownHold;
     private RaceHost exitingHost;
     private RCC_CarControllerV3 exitingCar;
     private Vector3 exitPosition;
@@ -150,6 +153,8 @@ public sealed class KotoArakawaRace : IDisposable
         if (!TryFindCourse(world, mapFrame, out var course) ||
             world.playerCar.rigid.linearVelocity.sqrMagnitude > StartSpeed * StartSpeed)
             throw new InvalidOperationException("Stop by an original C1 race start to join.");
+        if ((int)course.Id == KotoOriginalSprintCatalog.CityEastLoopRaceId && !KotoOriginalSprintCatalog.HasCityEastRoad(mapFrame))
+            throw new InvalidOperationException("Koto City East Loop needs the restored original road collider.");
 
         var game = GodConstant.Instance;
         var car = world.playerCar;
@@ -196,6 +201,7 @@ public sealed class KotoArakawaRace : IDisposable
         native.StabilizePracticeStaging();
         if (native.TrySample(out var sample))
         {
+            StabilizeSprintCountdown(sample.Phase);
             var changedPhase = Phase != sample.Phase;
             Phase = sample.Phase;
             if (Phase != (RacePhase)RacePhase.None)
@@ -214,6 +220,7 @@ public sealed class KotoArakawaRace : IDisposable
                 trace?.Invoke($"{CourseName} practice {Phase}: player={sample.PlayerInstanceId}, opponent={sample.OpponentInstanceId}.");
             }
         }
+        else ReleaseCountdownHold();
         if (!sawStaging && Time.realtimeSinceStartup - beganAt > 30f)
             throw new TimeoutException($"The native {CourseName} race did not enter staging.");
     }
@@ -296,6 +303,7 @@ public sealed class KotoArakawaRace : IDisposable
     {
         if (disposed)
             return;
+        ReleaseCountdownHold();
         disposed = true;
         if (ReferenceEquals(current, this))
             current = null;
@@ -309,6 +317,7 @@ public sealed class KotoArakawaRace : IDisposable
     {
         if (ReturningToKoto)
             return;
+        ReleaseCountdownHold();
         ReturningToKoto = true;
         returnAt = Time.realtimeSinceStartup;
         Status = "Returning the race car to the Koto road.";
@@ -327,6 +336,45 @@ public sealed class KotoArakawaRace : IDisposable
     private static bool Same(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase first,
         Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase second) =>
         first is not null && second is not null && first.Pointer == second.Pointer;
+
+    private void StabilizeSprintCountdown(RacePhase phase)
+    {
+        if (native.Course.RaceType != (car_AIRacer.RaceType)car_AIRacer.RaceType.sprint ||
+            phase is not ((RacePhase)RacePhase.Intro or (RacePhase)RacePhase.Countdown) ||
+            !native.TryGetActiveHost(out var host))
+        {
+            ReleaseCountdownHold();
+            return;
+        }
+
+        var car = host.playerCar_;
+        var body = car ? car.rigid : null;
+        if (!body || !Same(car, world.playerCar) || Mathf.Abs(car.gasInput) > .035f ||
+            body.linearVelocity.sqrMagnitude > .25f)
+        {
+            ReleaseCountdownHold();
+            return;
+        }
+
+        if (countdownBody != body)
+        {
+            ReleaseCountdownHold();
+            countdownBody = body;
+            countdownConstraints = body.constraints;
+            body.constraints |= (RigidbodyConstraints)(RigidbodyConstraints.FreezePositionX | RigidbodyConstraints.FreezePositionZ);
+        }
+        if (!reportedCountdownHold)
+        {
+            reportedCountdownHold = true;
+            trace?.Invoke($"{CourseName} countdown holds the stationary player's car on the original grade.");
+        }
+    }
+
+    private void ReleaseCountdownHold()
+    {
+        if (countdownBody) countdownBody.constraints = countdownConstraints;
+        countdownBody = null;
+    }
 
     [HarmonyPatch(typeof(FloatingOriginManager), nameof(FloatingOriginManager.ShiftToPlayer))]
     private static class KeepOriginPatch

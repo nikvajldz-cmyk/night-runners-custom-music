@@ -13,7 +13,8 @@
 | Night Tape 1.0.0 | Фильтр старой видеокамеры с тремя режимами VHS и переключением по F8 | [Исходник и инструкция](mods/night-tape/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.0.0) |
 | Night Tape 1.1.0 · Studio | Классические пресеты и панель на Delete с ручной настройкой VHS, зерна, цвета и света | [Инструкция Studio](mods/night-tape/studio/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.1.0) |
 | Koto Prologue World 0.1.0 Preview | Свободная езда в Koto City и переход Харуна ↔ Кото по F7 | [Исходники и инструкция](mods/koto-prologue/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/koto-prologue-v0.1.0-preview) |
-| Koto Prologue World 0.2.0 Gameplay Preview | Небо Тоге, освещение и трафик Кото, South Kiba, Tatsumi PA и тренировочные заезды | [Исходники и инструкция](mods/koto-prologue/gameplay/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/koto-prologue-v0.2.0-preview) |
+| Koto Prologue World 0.3.0 Gameplay Preview | Экран загрузки F7, предварительная подгрузка секторов, переработанный свет, South Kiba и оригинальные спринты | [Исходники и инструкция](mods/koto-prologue/gameplay/) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/koto-prologue-v0.3.0-preview) |
+| Koto Prologue World 0.2.0 Gameplay Preview | Небо Тоге, освещение и трафик Кото, South Kiba, Tatsumi PA и тренировочные заезды | [Исходники и инструкция](https://github.com/nikvajldz-cmyk/night-runners-custom-music/tree/koto-prologue-v0.2.0-preview/mods/koto-prologue/gameplay) · [Релиз](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/koto-prologue-v0.2.0-preview) |
 
 ## Установка
 

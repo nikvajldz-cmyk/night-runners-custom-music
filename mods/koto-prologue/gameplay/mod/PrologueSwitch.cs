@@ -15,7 +15,7 @@ using PlanetJem.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[BepInPlugin("nr.prologue.switch", "Koto Prologue Switch", "0.2.0")]
+[BepInPlugin("nr.prologue.switch", "Koto Prologue Switch", "0.3.0")]
 public sealed class PrologueSwitch : BasePlugin
 {
     internal static ManualLogSource Trace;
@@ -28,6 +28,8 @@ public sealed class PrologueSwitch : BasePlugin
     public static bool IsPrologueActive { get; private set; }
 
     public static event Action<bool> PrologueVisitChanged;
+
+    internal static bool CanMountPrologueGeometry => behaviour && behaviour.CanMountPrologueGeometry;
 
     public static bool TryGetProloguePlayerPosition(out Vector3 originalPosition)
     {
@@ -86,7 +88,7 @@ internal static class PrologueSaveGuard
 
 public sealed class PrologueSwitchBehaviour : MonoBehaviour
 {
-    private enum Phase { Haruna, HidingHaruna, Prologue, RestoringHaruna, Recovery, StockHandoff }
+    private enum Phase { Haruna, PreparingDonor, HidingHaruna, SettlingDonor, Prologue, CoveringReturn, RestoringHaruna, Recovery, StockHandoff }
 
     private sealed class Transfer
     {
@@ -130,11 +132,21 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     private bool raceLocksSet;
     private CancellationTokenSource hideCancellation;
     private UniTask<bool> hide;
+    private float coverStarted;
+    private int coverFrame;
+    private int readyFrame = -1;
+    private bool donorUnavailable;
+    private readonly KotoTransitionOverlay curtain = new();
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
 
     public PrologueSwitchBehaviour(IntPtr pointer) : base(pointer) { }
+
+    internal bool CanMountPrologueGeometry => (phase == Phase.PreparingDonor && CurtainReady(Time.realtimeSinceStartup)) ||
+        phase is Phase.HidingHaruna or Phase.SettlingDonor or Phase.Prologue;
+
+    private void OnGUI() => curtain.Draw();
 
     private void Update()
     {
@@ -151,19 +163,20 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
             if (pressed) nextKeyPress = now + 0.25f;
             if (transfer != null && phase != Phase.StockHandoff && StockContextChanged())
                 BeginStockHandoff(now);
-            if (phase == Phase.Haruna && now >= nextDiscovery && (donor == null || start == null))
-            {
-                nextDiscovery = now + 2f;
-                DiscoverDonor();
-            }
 
             switch (phase)
             {
                 case Phase.Haruna:
                     if (pressed) RequestEntry();
                     break;
+                case Phase.PreparingDonor:
+                    PrepareEntry(now);
+                    break;
                 case Phase.HidingHaruna:
                     CompleteEntry(now);
+                    break;
+                case Phase.SettlingDonor:
+                    SettleEntry(now);
                     break;
                 case Phase.Prologue:
                     if (pressed)
@@ -178,6 +191,9 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
                         nextGroundCheck = now + 0.3f;
                         ReturnIfFalling(now);
                     }
+                    break;
+                case Phase.CoveringReturn:
+                    BeginReturn(now);
                     break;
                 case Phase.RestoringHaruna:
                     CompleteReturn(now);
@@ -194,7 +210,9 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         {
             PrologueSwitch.Trace.LogError(error);
             if (phase == Phase.StockHandoff) return;
-            if (transfer != null && phase is not Phase.RestoringHaruna and not Phase.Recovery)
+            if (transfer != null && phase is (Phase.PreparingDonor or Phase.HidingHaruna or Phase.SettlingDonor))
+                donorUnavailable = true;
+            if (transfer != null && phase is not (Phase.CoveringReturn or Phase.RestoringHaruna or Phase.Recovery))
             {
                 try { RequestReturn(); return; }
                 catch (Exception recoveryError) { PrologueSwitch.Trace.LogError(recoveryError); }
@@ -242,12 +260,11 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
 
     private void RequestEntry()
     {
-        if ((donor == null || start == null) && !DiscoverDonor())
+        if (!KotoGeometryBehaviour.Current)
         {
-            Notify("Prologue geometry is still loading or unavailable.");
+            Notify("Кото недоступен. Подготовьте файлы карты по инструкции к моду.");
             return;
         }
-
         var game = GodConstant.Instance;
         var world = game?.floatingPoint_drivingScene;
         var car = world?.playerCar;
@@ -255,7 +272,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         var service = GameMaster.Scenes;
         if (game == null || (int)game.scene_currentType != GodConstant.Scene_currentType.FREEROAM ||
             service == null || (int)service.CurrentSceneId != SceneId.MountHaruna ||
-            game.gameIsPaused || game.noEntryToLocationsOrPause || game.quittingGame || world == null ||
+            game.gameIsPaused || game.loading_StayInLoadingScreen || game.noEntryToLocationsOrPause || game.quittingGame || world == null ||
             world.player_changeScene || world.race_activeRaceHost != null || car == null || !car.canControl ||
             car.speed > SwitchSpeed || CameraSystem.cutHolds_ > 0 || (origin != null && origin.IsShifting))
         {
@@ -290,19 +307,37 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
             StockScene = service.CurrentSceneId
         };
 
+        phase = Phase.PreparingDonor;
+        deadline = Time.realtimeSinceStartup + 35f;
+        nextDiscovery = 0f;
+        OpenCurtain("КОТО", "Подготовка карты", 0.15f);
         PrologueSwitch.SaveSuspended = true;
-        KotoPlayable.CaptureHarunaTraffic();
         Freeze();
         raceLocksSet = true;
         game.noEntryToLocationsOrPause = true;
         world.player_changeScene = true;
         if (origin != null) origin.autoShiftEnabled_ = false;
+        PrologueSwitch.Trace.LogInfo("F7 requested: preparing the original Prologue road while retaining the stock Haruna car.");
+    }
+
+    private void PrepareEntry(float now)
+    {
+        if (!CurtainReady(now)) return;
+        if (!SameVehicle()) throw new InvalidOperationException("The transition lost the preserved Mount Haruna car.");
+        if (donor == null || start == null)
+        {
+            if (now >= deadline) throw new TimeoutException("The original Prologue geometry is unavailable.");
+            if (now < nextDiscovery) return;
+            nextDiscovery = now + 0.15f;
+            if (!DiscoverDonor()) return;
+        }
+        KotoPlayable.CaptureHarunaTraffic();
+        SetCurtainStage("Переключение карты", 0.40f);
         hideCancellation = new CancellationTokenSource();
         phase = Phase.HidingHaruna;
-        deadline = Time.realtimeSinceStartup + 20f;
-        Notify("Loading the Prologue road.");
+        deadline = now + 20f;
         sceneHidden = true;
-        hide = world.HideMapForInstanceAsync(hideCancellation.Token);
+        hide = transfer.World.HideMapForInstanceAsync(hideCancellation.Token);
     }
 
     private void CompleteEntry(float now)
@@ -325,8 +360,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
             // The native UniTask source can be recycled immediately after GetResult.
             // Never inspect its token again during a stock scene handoff.
             hide = null;
-            hideCancellation.Dispose();
-            hideCancellation = null;
+            DisposeHideCancellation();
         }
         if (!hidden) throw new InvalidOperationException("The game could not hide the active map.");
         if (!SameVehicle() || donor == null || start == null) throw new InvalidOperationException("The transition lost its car or target road.");
@@ -334,23 +368,56 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         donor.position += transfer.HarunaPosition + DonorSeparation - start.position;
         donor.gameObject.SetActive(true);
         Physics.SyncTransforms();
-        if (!TryGround(start.position, transfer.Car, true, out var ground))
-            throw new InvalidOperationException("The original Prologue start lacks a drivable collider.");
-        if (TryGround(start.position, transfer.Car, false, out var overlap) && overlap.point.y >= ground.point.y - 0.15f)
-            throw new InvalidOperationException($"Stock collider {overlap.collider.name} overlaps the Prologue start.");
+        SetCurtainStage("Загрузка дороги", 0.65f);
+        readyFrame = -1;
+        phase = Phase.SettlingDonor;
+        deadline = now + 20f;
+    }
 
-        var forward = Vector3.ProjectOnPlane(start.forward, ground.normal).normalized;
-        if (forward.sqrMagnitude < 0.1f) throw new InvalidOperationException("The original Prologue road heading is invalid.");
-        transfer.Body.position = ground.point + ground.normal * 0.85f;
-        transfer.Body.rotation = Quaternion.LookRotation(forward, ground.normal);
-        Physics.SyncTransforms();
-        GameMaster.Replay?.ClearBuffer();
+    private float arrivalLightingDeadline;
+
+    private void SettleEntry(float now)
+    {
+        if (!SameVehicle() || donor == null || start == null)
+            throw new InvalidOperationException("The transition lost its car or target road.");
+        if (now >= deadline) throw new TimeoutException("The original Prologue arrival did not settle.");
+        if (readyFrame < 0)
+        {
+            if (!KotoGeometryBehaviour.Current || !KotoGeometryBehaviour.Current.TryPrepareArrival(donor.InverseTransformPoint(start.position))) return;
+            if (!TryGround(start.position, transfer.Car, true, out var ground))
+                throw new InvalidOperationException("The original Prologue start lacks a drivable collider.");
+            if (TryGround(start.position, transfer.Car, false, out var overlap) && overlap.point.y >= ground.point.y - 0.15f)
+                throw new InvalidOperationException($"Stock collider {overlap.collider.name} overlaps the Prologue start.");
+
+            var forward = Vector3.ProjectOnPlane(start.forward, ground.normal).normalized;
+            if (forward.sqrMagnitude < 0.1f) throw new InvalidOperationException("The original Prologue road heading is invalid.");
+            transfer.Body.position = ground.point + ground.normal * 0.85f;
+            transfer.Body.rotation = Quaternion.LookRotation(forward, ground.normal);
+            Physics.SyncTransforms();
+            GameMaster.Replay?.ClearBuffer();
+            readyFrame = Time.frameCount + 2;
+            SetCurtainStage("Проверка покрытия", 0.89f);
+            PrologueSwitch.Trace.LogInfo("F7 arrival footprint ready; checking original Prologue collision with controls held.");
+            return;
+        }
+
+        if (Time.frameCount < readyFrame || !TryGround(transfer.Body.position, transfer.Car, true, out _)) return;
+        if (!PrologueSwitch.IsPrologueActive)
+        {
+            PrologueSwitch.PublishVisit(true);
+            readyFrame = Time.frameCount + 2;
+            arrivalLightingDeadline = Math.Min(deadline - .2f, now + 4.5f);
+            SetCurtainStage("Подготовка освещения", .95f);
+            return;
+        }
+        if (now < arrivalLightingDeadline && !KotoBakedLighting.ArrivalLightingReady) return;
+        PrologueSwitch.Trace.LogInfo($"F7 arrival lighting: {KotoBakedLighting.AppliedAtlases} native lightmaps loaded; ready={KotoBakedLighting.ArrivalLightingReady}.");
         transfer.World.player_changeScene = transfer.WasChangingScene;
         transfer.Game.noEntryToLocationsOrPause = transfer.LocationLock;
         Unfreeze();
         phase = Phase.Prologue;
         offRoadSince = -1f;
-        PrologueSwitch.PublishVisit(true);
+        CloseCurtain();
         Notify($"Prologue road loaded. Stop and press {PrologueSwitch.KeyName} to return.");
     }
 
@@ -360,10 +427,40 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         if (!KotoPlayable.BeforeMapReturn()) return;
         if (!SameVehicle())
             throw new InvalidOperationException("The original Mount Haruna car is missing. A return would be unsafe.");
-        KotoPlayable.OnMapReturnStarted();
         Freeze();
         transfer.World.player_changeScene = true;
         transfer.Game.noEntryToLocationsOrPause = true;
+        phase = Phase.CoveringReturn;
+        deadline = Time.realtimeSinceStartup + 8f;
+        OpenCurtain("ХАРУНА", "Возврат на карту", 0.15f);
+        if (hide != null && !cancelRequested)
+        {
+            cancelRequested = true;
+            hideCancellation.Cancel();
+        }
+    }
+
+    private void BeginReturn(float now)
+    {
+        if (!CurtainReady(now)) return;
+        if (!SameVehicle()) throw new InvalidOperationException("Original Mount Haruna vehicle is unavailable.");
+        if (hide != null)
+        {
+            var pending = hide.GetAwaiter();
+            if (!pending.IsCompleted)
+            {
+                if (now < deadline) return;
+                throw new TimeoutException("The stock map hide is still cancelling.");
+            }
+            try { _ = pending.GetResult(); }
+            catch (Exception error) { PrologueSwitch.Trace.LogDebug(error.Message); }
+            finally
+            {
+                hide = null;
+                DisposeHideCancellation();
+            }
+        }
+        KotoPlayable.OnMapReturnStarted();
         if (donor != null)
         {
             donor.gameObject.SetActive(false);
@@ -378,9 +475,11 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
         }
         Physics.SyncTransforms();
         phase = Phase.RestoringHaruna;
-        deadline = Time.realtimeSinceStartup + 20f;
+        deadline = now + 20f;
+        readyFrame = -1;
+        SetCurtainStage("Восстановление дороги", 0.55f);
         PrologueSwitch.PublishVisit(false);
-        Notify("Returning to Mount Haruna.");
+        PrologueSwitch.Trace.LogInfo("Returning to Mount Haruna.");
     }
 
     private void CompleteReturn(float now)
@@ -390,17 +489,27 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
             ground.collider.gameObject.layer != transfer.HarunaGroundLayer ||
             Mathf.Abs(ground.point.y - transfer.HarunaGroundHeight) > 0.85f)
         {
+            readyFrame = -1;
             if (now < deadline) return;
             throw new TimeoutException("The original Mount Haruna road did not reload beneath the car.");
         }
+        if (readyFrame < 0)
+        {
+            readyFrame = Time.frameCount + 2;
+            SetCurtainStage("Харуна готова", 1f);
+            return;
+        }
+        if (Time.frameCount < readyFrame) return;
 
         transfer.Game.noEntryToLocationsOrPause = transfer.LocationLock;
         transfer.World.player_changeScene = transfer.WasChangingScene;
         if (transfer.Origin != null) transfer.Origin.autoShiftEnabled_ = transfer.AutoShift;
         GameMaster.Replay?.ClearBuffer();
         Unfreeze();
+        var failedEntry = donorUnavailable;
         ResetTransfer();
         Notify("Back on Mount Haruna.");
+        if (failedEntry) Notify("Кото не загрузился. Машина осталась на исходной дороге Харуны.");
         KotoPlayable.OnHarunaRestored();
     }
 
@@ -408,7 +517,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     {
         if (phase != Phase.Prologue || !SameVehicle() || transfer.Car.speed > SwitchSpeed) return false;
         RequestReturn();
-        return phase == Phase.RestoringHaruna;
+        return phase == Phase.CoveringReturn;
     }
 
     private void AdoptSettledRaceCar()
@@ -457,6 +566,7 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     {
         phase = Phase.StockHandoff;
         deadline = now + 8f;
+        CloseCurtain();
         KotoPlayable.OnStockHandoff();
         if (donor != null)
         {
@@ -506,14 +616,16 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
 
     private void ResetTransfer()
     {
-        hideCancellation?.Dispose();
-        hideCancellation = null;
+        DisposeHideCancellation();
         hide = null;
         cancelRequested = false;
         raceLocksSet = false;
         sceneHidden = false;
+        donorUnavailable = false;
+        readyFrame = -1;
         transfer = null;
         phase = Phase.Haruna;
+        CloseCurtain();
         PrologueSwitch.SaveSuspended = false;
         PrologueSwitch.PublishVisit(false);
     }
@@ -581,11 +693,41 @@ public sealed class PrologueSwitchBehaviour : MonoBehaviour
     private void EnterRecovery()
     {
         phase = Phase.Recovery;
+        CloseCurtain();
         PrologueSwitch.PublishVisit(false);
         if (transfer.Body != null) transfer.Body.constraints = (RigidbodyConstraints)RigidbodyConstraints.FreezeAll;
         if (transfer.Car != null) transfer.Car.canControl = false;
         if (raceLocksSet && transfer.Game != null) transfer.Game.noEntryToLocationsOrPause = true;
         Notify($"Return is waiting for a safe road. Press {PrologueSwitch.KeyName} to retry.");
+    }
+
+    private void DisposeHideCancellation()
+    {
+        hideCancellation?.Dispose();
+        hideCancellation = null;
+    }
+
+    private void OpenCurtain(string destination, string message, float progress)
+    {
+        coverStarted = Time.realtimeSinceStartup;
+        coverFrame = Time.frameCount;
+        curtain.Show(destination, message, progress);
+    }
+
+    private bool CurtainReady(float now)
+    {
+        if (Time.frameCount < coverFrame + 2 || now - coverStarted < 0.20f) return false;
+        return curtain.HasPainted || Application.isBatchMode || now - coverStarted >= 0.9f;
+    }
+
+    private void SetCurtainStage(string message, float progress)
+    {
+        curtain.SetStage(message, progress);
+    }
+
+    private void CloseCurtain()
+    {
+        curtain.Hide();
     }
 
     private static void Notify(string message)

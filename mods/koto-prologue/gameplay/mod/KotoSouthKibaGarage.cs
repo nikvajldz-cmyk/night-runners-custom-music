@@ -29,8 +29,14 @@ internal static class KotoSouthKibaGarage
     private const int KotoScene = (int)SouthKibaGarageBinding.DonorWorldScene;
     private const float ApproachDistance = 13f;
     private const float CabinExitDistance = 3.5f;
+    private const float FurnitureReach = 1.9f;
+    private const float FurnitureHeightTolerance = 1.65f;
+    private const float RestHours = 0.5f;
+    private const float NightEndMargin = 0.75f;
     private const int DonorRoadMask = 1 << 17;
     private static readonly Vector3 Driveway = new(1852.2511f, 16.27041f, -1810.3857f);
+
+    private enum RoomAction { None, Exit, Bed, Computer }
 
     private static ManualLogSource trace;
     private static bool enabled;
@@ -293,7 +299,7 @@ internal static class KotoSouthKibaGarage
         }
         room = new Room(game, world, door, blocker, exteriorFrame, road);
         room.Open(walkTemplate);
-        Tell($"South Kiba · {keyName} у ворот — выйти к машине");
+        Tell($"South Kiba · {keyName} у кровати, компьютера или ворот");
     }
 
     private static void TickRoom(GodConstant game, drivingScene world, bool pressed)
@@ -321,14 +327,84 @@ internal static class KotoSouthKibaGarage
             room.BeginExit();
             return;
         }
-        if (!pressed || game.gameIsPaused) return;
-        if (!room.AtExit)
+        if (game.gameIsPaused || game.quittingGame) return;
+
+        var action = room.NearbyAction;
+        if (!pressed)
         {
-            Tell("Подойдите к выходу из гаража South Kiba.");
+            room.PromptFor(action);
             return;
         }
-        game.UI_Data.StartLoadingScreen1(SouthKibaGarageBinding.DonorWorldScene, 0f, false);
+        switch (action)
+        {
+            case RoomAction.Exit:
+                game.UI_Data.StartLoadingScreen1(SouthKibaGarageBinding.DonorWorldScene, 0f, false);
+                break;
+            case RoomAction.Bed:
+                RestOnBed(game);
+                break;
+            case RoomAction.Computer:
+                ShowComputerInventory(game);
+                break;
+            default:
+                Tell("Подойдите к кровати, компьютеру или воротам гаража South Kiba.");
+                break;
+        }
     }
+
+    private static void RestOnBed(GodConstant game)
+    {
+        var clock = GameMaster.Clock;
+        if (!clock || game.nightEnd || game.loading_StayInLoadingScreen || CameraSystem.cutHolds_ > 0)
+        {
+            Tell("Сейчас отдохнуть нельзя.");
+            return;
+        }
+        var before = clock.NightHours;
+        var remaining = clock.NightLength - before;
+        if (!float.IsFinite(before) || !float.IsFinite(remaining) || before < 0f || remaining < RestHours + NightEndMargin)
+        {
+            Tell("До конца ночи осталось мало времени для отдыха.");
+            return;
+        }
+
+        // The native clock advances within this night. Night-end would replace the stock garage and car.
+        clock.AdvanceTime(RestHours);
+        var elapsed = clock.NightHours - before;
+        if (!float.IsFinite(elapsed) || Mathf.Abs(elapsed - RestHours) > 0.02f)
+        {
+            trace.LogWarning($"South Kiba bed: expected 0.5 game hours, clock advanced {elapsed:F3}.");
+            Tell("Игровые часы не подтвердили отдых.");
+            return;
+        }
+        trace.LogInfo($"KOTO GARAGE bed advanced the stock clock by {elapsed:F3} game hours in the same room.");
+        Tell("Отдых в South Kiba · прошло 30 игровых минут.");
+    }
+
+    private static void ShowComputerInventory(GodConstant game)
+    {
+        var owned = game.allOwnedCars;
+        if (owned == null)
+        {
+            Tell("Компьютер South Kiba не получил список машин.");
+            return;
+        }
+
+        // Stock homeGarageLoadCars reloads the owned roster and may write a fallback current-car key.
+        // Read the loaded records instead, using the same garage ID and current-car/starter filters.
+        var stored = 0;
+        for (var i = 0; i < owned.Count; i++)
+        {
+            var record = owned[i];
+            if (record != null && record.garage_carLocation == (int)SouthKibaGarageBinding.HouseId &&
+                record.saveID != game.player_currentDrivingCarSaveID &&
+                (int)record.modelType != car_carOrigin.ModelType.sannis_livisa_coupe_1999_spec_R_STARTERCAR)
+                stored++;
+        }
+        var slots = homegarageSpot.homegarage_getParkingSpaces(SouthKibaGarageBinding.HouseId);
+        Tell($"Компьютер South Kiba · занято мест хранения {stored}/{slots}.");
+    }
+
 
     private static void ConfirmExit()
     {
@@ -469,6 +545,7 @@ internal static class KotoSouthKibaGarage
         private float deadline;
         private bool cameraVerified;
         private Vector3? bayPosition;
+        private RoomAction lastPrompt;
 
         internal Room(GodConstant game, drivingScene world, GameObject door, Collider blocker, Transform mapFrame, RaycastHit road)
         {
@@ -496,6 +573,40 @@ internal static class KotoSouthKibaGarage
         internal Vector3 OutsidePosition => parkedPosition;
         internal bool AtExit => interior != null && walker && cameraVerified &&
             Vector3.Distance(walker.transform.position, interior.GetPoint("exit").position) <= CabinExitDistance;
+
+        internal RoomAction NearbyAction
+        {
+            get
+            {
+                if (interior == null || !walker || !cameraVerified || !walker.CanProcessInput) return RoomAction.None;
+                if (AtExit) return RoomAction.Exit;
+                var at = walker.transform.position;
+                var bed = FurnitureDistance(at, interior.GetPoint("bed").position);
+                var computer = FurnitureDistance(at, interior.GetPoint("computer").position);
+                if (float.IsPositiveInfinity(bed) && float.IsPositiveInfinity(computer)) return RoomAction.None;
+                return bed <= computer ? RoomAction.Bed : RoomAction.Computer;
+            }
+        }
+
+        internal void PromptFor(RoomAction action)
+        {
+            if (action == lastPrompt) return;
+            lastPrompt = action;
+            switch (action)
+            {
+                case RoomAction.Exit: Tell($"{keyName} · Выйти к машине"); break;
+                case RoomAction.Bed: Tell($"{keyName} · Отдохнуть 30 игровых минут"); break;
+                case RoomAction.Computer: Tell($"{keyName} · Посмотреть места хранения"); break;
+            }
+        }
+
+        private static float FurnitureDistance(Vector3 at, Vector3 point)
+        {
+            var delta = at - point;
+            var lateral = delta.x * delta.x + delta.z * delta.z;
+            return Mathf.Abs(delta.y) <= FurnitureHeightTolerance && lateral <= FurnitureReach * FurnitureReach
+                ? lateral : float.PositiveInfinity;
+        }
         internal bool SceneLoaded => scene.IsValid() && scene.isLoaded;
         internal bool Unloading => unload != null;
         internal bool UnloadCompleted

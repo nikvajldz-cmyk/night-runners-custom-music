@@ -6,7 +6,7 @@
     <Core>$(GameDir)\BepInEx\core</Core>
     <Interop>$(GameDir)\BepInEx\interop</Interop>
     <AssemblyName>NR.PrologueWorld</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(Core)\BepInEx.Core.dll" Private="false" />
@@ -24,6 +24,9 @@
   <ItemGroup>
     <Reference Include="$(Core)\0Harmony.dll" Private="false" />
     <Reference Include="$(Interop)\UniTask.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.UICommonModule.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.InputLegacyModule.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
@@ -32,5 +35,6 @@
     <Reference Include="$(Interop)\Unity.ResourceManager.dll" Private="false" />
     <Reference Include="$(Interop)\Unity.Cinemachine.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(Interop)\Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
   </ItemGroup>
 </Project>

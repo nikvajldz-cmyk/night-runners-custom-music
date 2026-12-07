@@ -36,7 +36,9 @@ internal static class KotoPlayable
         var enableLights = config.Bind("Koto", "NightLighting", true, "Enable original Koto street lighting.");
         var lightLimit = config.Bind("Koto", "StreetLightBudget", 28, "Maximum active real-time Koto spots (4 to 48).");
         var stockSky = config.Bind("Koto", "KeepTougeSky", true, "Use the stock 3.3.8 sky and time of day in Koto. Disable for the original Prologue night sky.");
-        try { if (enableLights.Value) lighting = KotoLighting.Open(content, lightLimit.Value, stockSky.Value, log); }
+        var lightStrength = config.Bind("Koto", "StreetLightIntensity", 1f, "Multiplier for the original Koto lamp brightness.");
+        var shadows = config.Bind("Koto", "StreetLightShadowBudget", 2, "Maximum nearby Koto lamps with low-resolution real-time shadows. Set 0 to disable.");
+        try { if (enableLights.Value) lighting = KotoLighting.Open(content, lightLimit.Value, stockSky.Value, log, lightStrength.Value, shadows.Value); }
         catch (Exception error) { log.LogWarning($"Koto lighting unavailable: {error.Message}"); }
         if (enableLights.Value && lighting == null) log.LogWarning("Koto lighting cache is absent. Prepare the current Koto gameplay data.");
         if (config.Bind("Koto", "BakedLighting", true, "Apply the original Koto lightmaps to roads and buildings.").Value)
@@ -52,6 +54,20 @@ internal static class KotoPlayable
         catch (Exception error) { log.LogWarning($"Tatsumi PA setup: {error.Message}"); }
 
         raceEnabled = config.Bind("Koto", "PracticeRaces", true, "Allow original Koto roadside practice races without wagers.").Value;
+        if (raceEnabled)
+        {
+            var sprints = Path.Combine(content, "koto-original-sprints.json");
+            try
+            {
+                if (File.Exists(sprints))
+                {
+                    var courses = KotoOriginalSprintCatalog.Read(sprints).CreateOrdinaryRaces();
+                    KotoRaceCourse.UseOriginalSprints(courses);
+                    log.LogInfo($"KOTO RACE loaded {courses.Length} original open sprints alongside the two drag events.");
+                }
+            }
+            catch (Exception error) { log.LogWarning($"Koto original sprints unavailable: {error.Message}"); }
+        }
         var raceKeyText = config.Bind("Controls", "KotoRaceKey", "F9", "Approach the start and use this key to challenge a native opponent.").Value;
         raceKey = ParseKey(raceKeyText, 9);
         while ($"F{raceKey}" == PrologueSwitch.KeyName || $"F{raceKey}" == KotoSouthKibaGarage.KeyName ||
@@ -101,7 +117,11 @@ internal static class KotoPlayable
         KotoBakedLighting.Tick();
         if (lighting != null)
         {
-            try { lighting.Tick(frame, player && player.rigid ? player.rigid.position : frame.position); }
+            try
+            {
+                var body = player ? player.rigid : null;
+                lighting.Tick(frame, body ? body.position : frame.position, body ? body.linearVelocity : Vector3.zero);
+            }
             catch (Exception error)
             {
                 log.LogError($"Koto lighting disabled: {error}");

@@ -54,7 +54,7 @@ dotnet build mods/koto-prologue/mod/NR.PrologueWorld.csproj -c Release "-p:GameD
 pwsh -File mods/koto-prologue/Package-Koto.ps1
 ```
 
-Для Gameplay Preview 0.2.0 соберите `mods/koto-prologue/gameplay/mod/NR.PrologueWorld.csproj` с тем же `GameDir`. Положите DLL из `bin/Release/net6.0` в `BepInEx/plugins/KotoPrologue`, Python-скрипты и зависимости из `gameplay/tools` в `Tools`, а `gameplay/README.md` в корень установочного ZIP. Карта и свет готовятся по инструкции из своей копии пролога.
+Для актуального Gameplay Preview соберите `mods/koto-prologue/gameplay/mod/NR.PrologueWorld.csproj` с тем же `GameDir`. Положите DLL из `bin/Release/net6.0` в `BepInEx/plugins/KotoPrologue`, Python-скрипты и зависимости из `gameplay/tools` в `Tools`, а `gameplay/README.md` в корень установочного ZIP. Карта, свет и спринты готовятся по инструкции из своей копии пролога.
 
 ## Обновление версии
 
