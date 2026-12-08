@@ -17,7 +17,7 @@ using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.4")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.5")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()
@@ -32,9 +32,6 @@ public sealed class NightTapePlugin : BasePlugin
             Log.LogInfo("ReShade owns the post-processing path. Night Tape Studio's native renderer is idle.");
             return;
         }
-#if NIGHT_TAPE_LAB
-        NightTapeLab.Prepare();
-#endif
         var runtime = new TapeStudioRuntime(Config, Log);
         ClassInjector.RegisterTypeInIl2Cpp<NightTapeStudioBehaviour>();
         AddComponent<NightTapeStudioBehaviour>().Initialize(runtime);
@@ -65,9 +62,6 @@ public sealed class NightTapeStudioBehaviour : MonoBehaviour
     private void Update()
     {
         runtime?.Tick();
-#if NIGHT_TAPE_LAB
-        if (runtime != null) NightTapeLab.Tick(runtime);
-#endif
     }
 
     private void LateUpdate() => runtime?.RefreshWorldHud();
@@ -99,6 +93,7 @@ internal sealed class TapeStudioRuntime : IDisposable
     private TapeStackFrame published;
     private TapeStackPreset? stackPreset;
     private bool frameDirty = true;
+    private bool roadScenePublished;
     private TapePanelBounds publishedBounds;
     private TapePanelBounds publishedGear;
     private TapeHudQuad publishedWorldHud;
@@ -169,7 +164,6 @@ internal sealed class TapeStudioRuntime : IDisposable
         if (Press(DeleteKey, ref deleteHeld, focused)) panel.Toggle();
         if (Press(PresetCycleKey, ref cycleHeld, focused) && !panel.IsDriveSelected && Selected.Effect != TapeEffect.Detail)
             Select((TapePreset)(((int)Selected.Preset + 1) % 5));
-        PublishFrame();
         if (!panel.IsOpen) return;
 
         var nowDriving = GodConstant.Instance?.floatingPoint_drivingScene?.playerCar;
@@ -353,12 +347,25 @@ internal sealed class TapeStudioRuntime : IDisposable
 
     private void PublishFrame()
     {
+        bool roadScene = CanRenderRoadScene();
         var bounds = panel.TryGetPanelRectNormalized(out var rectangle) ? Bounds(rectangle) : default;
-        var gear = protectHudEntry.Value && driveView.TryGetGearBoundsNormalized(out var gearRect) ? Bounds(gearRect) : default;
-        if (!frameDirty && publishedBounds.Equals(bounds) && publishedGear.Equals(gear)) return;
+        var gear = roadScene && protectHudEntry.Value && driveView.TryGetGearBoundsNormalized(out var gearRect) ? Bounds(gearRect) : default;
+        if (!frameDirty && roadScenePublished == roadScene && publishedBounds.Equals(bounds) && publishedGear.Equals(gear)) return;
         frameDirty = false;
+        if (roadScenePublished != roadScene && rendererInstalled)
+            log.LogInfo(roadScene ? "Night Tape Studio resumed the road effect." :
+                "Night Tape Studio suspended the road effect for the native game interface or a transition.");
+        roadScenePublished = roadScene;
         publishedBounds = bounds;
         publishedGear = gear;
+        if (!roadScene)
+        {
+            hudCapture?.SetEnabled(false);
+            publishedWorldHud = default;
+            Volatile.Write(ref published, new TapeStackFrame(Array.Empty<TapeFrameSettings>()));
+            return;
+        }
+
         var active = new List<TapeFrameSettings>(layers.Length);
         foreach (var effect in effectOrder)
         {
@@ -374,12 +381,32 @@ internal sealed class TapeStudioRuntime : IDisposable
 
     internal void RefreshWorldHud()
     {
+        if (disposed) return;
+        // The game can change scenes or show the loading screen after our Update.
+        PublishFrame();
         var current = published;
-        if (disposed || worldHud == null || current == null) return;
+        if (worldHud == null || current == null) return;
         var projected = current.Enabled && current.ProtectHud ? worldHud.ProjectCard() : default;
         if (publishedWorldHud.Equals(projected)) return;
         publishedWorldHud = projected;
         Volatile.Write(ref published, new TapeStackFrame(current.Layers, current.ProtectHud, current.GearBounds, projected));
+    }
+
+    private static bool CanRenderRoadScene()
+    {
+        var game = GodConstant.Instance;
+        if (!game || game.quittingGame || game.gameIsPaused || game.cinematic_playing || game.loading_StayInLoadingScreen)
+            return false;
+        if ((int)game.scene_currentType is not (GodConstant.Scene_currentType.FREEROAM or GodConstant.Scene_currentType.MEETSPOT))
+            return false;
+
+        var dashboard = game.UI_Data;
+        // uiLoadingScreen can stay true after an actual garage-to-road load.
+        if (dashboard && dashboard.uiLoadingScreen && (dashboard.loading_fadingToBlack || dashboard.loading_screenIsBlack))
+            return false;
+
+        var world = game.floatingPoint_drivingScene;
+        return world && !world.player_changeScene;
     }
 
     private static TapePanelBounds Bounds(Rect rect) => new(rect.xMin, rect.yMin, rect.xMax, rect.yMax);
@@ -444,12 +471,6 @@ internal sealed class TapeStudioRuntime : IDisposable
         driveView.Dispose();
     }
 
-#if NIGHT_TAPE_LAB
-    internal bool LabReady => rendererInstalled;
-    internal NightTapeStudioPanel LabPanel => panel;
-    internal void LabChange(TapeParameter key, float value) => Change(Selected.Current.With(key, value));
-    internal void LabSave() => Save();
-#endif
 
     private static bool Press(int virtualKey, ref bool wasHeld, bool focused)
     {
