@@ -17,7 +17,7 @@ using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.5")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.6")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()
@@ -404,6 +404,15 @@ internal sealed class TapeStudioRuntime : IDisposable
         // uiLoadingScreen can stay true after an actual garage-to-road load.
         if (dashboard && dashboard.uiLoadingScreen && (dashboard.loading_fadingToBlack || dashboard.loading_screenIsBlack))
             return false;
+        if (dashboard)
+        {
+            var loadingClock = dashboard.loading_tickingClockText_parent;
+            var dawnNotice = dashboard.loading_timeRemainingText;
+            // These overlays can survive the road scene switch and finish fading later.
+            if ((loadingClock && loadingClock.activeInHierarchy) ||
+                (dawnNotice && dawnNotice.gameObject.activeInHierarchy))
+                return false;
+        }
 
         var world = game.floatingPoint_drivingScene;
         return world && !world.player_changeScene;
