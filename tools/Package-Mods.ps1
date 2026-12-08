@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory)]
     [string] $GameDir,
 
-    [ValidateSet('All', 'custom-music', 'any-spec', 'real-names', 'game-logic-optimizer', 'render-optimizer', 'render-optimizer-max', 'drive-view', 'native-hud', 'night-tape', 'night-trip')]
+    [ValidateSet('All', 'custom-music', 'any-spec', 'real-names', 'game-logic-optimizer', 'render-optimizer', 'render-optimizer-max', 'drive-view', 'native-hud', 'night-tape', 'night-tape-bepinex', 'night-trip')]
     [string] $Mod = 'All',
 
     [string] $OutputDir = (Join-Path $PSScriptRoot '..' 'dist')
@@ -103,6 +103,14 @@ $projects = [ordered]@{
         Archive = 'Native-HUD'
         Suffix = ''
         Plugin = 'BepInEx/plugins/NR.NativeHud/NR.NativeHud.dll'
+        Extras = @{}
+    }
+    'night-tape-bepinex' = @{
+        Module = 'night-tape/native'
+        Project = 'NightTapeStudio.csproj'
+        Archive = 'Night-Tape-Studio-BepInEx'
+        Suffix = ''
+        Plugin = 'BepInEx/plugins/NightTapeStudio/NR.NightTapeStudio.dll'
         Extras = @{}
     }
 }

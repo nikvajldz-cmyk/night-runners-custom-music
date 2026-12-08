@@ -10,7 +10,7 @@ using HarmonyLib;
 
 namespace NR.RealNames;
 
-[BepInPlugin(Id, "Real Car and Part Names", "1.1.1")]
+[BepInPlugin(Id, "Real Car and Part Names", "1.1.2")]
 public sealed class Plugin : BasePlugin
 {
     private const string Id = "nr.realnames.338";

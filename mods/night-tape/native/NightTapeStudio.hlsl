@@ -1,0 +1,570 @@
+// Night Tape Studio for NIGHT-RUNNERS, native D3D11 port.
+// Derived from Night Tape, Night Tape Studio, Camcorder, Night Trip and Drive View in
+// nikvajldz-cmyk/night-runners-custom-music. Textures contain the input of the current layer.
+
+Texture2D<float4> Source : register(t0);
+Texture2D<float4> PreviousSource : register(t1);
+Texture2D<float4> HudMask : register(t2);
+Texture2D<float4> CameraSignal : register(t3);
+Texture2D<float4> CurrentField : register(t4);
+Texture2D<float4> PreviousField : register(t5);
+SamplerState LinearClamp : register(s0);
+
+cbuffer NightTapeParameters : register(b0)
+{
+    float4 Screen                : packoffset(c0);     // Width, height, elapsed seconds, frame seconds.
+    float EffectStrength         : packoffset(c1.x);
+    float Exposure               : packoffset(c1.y);
+    float Contrast               : packoffset(c1.z);
+    float Saturation             : packoffset(c1.w);
+    float ColorTemperature       : packoffset(c2.x);
+    float HighlightProtection    : packoffset(c2.y);
+    float Vignette               : packoffset(c2.z);
+    float TapeStrength           : packoffset(c2.w);
+    float Softness               : packoffset(c3.x);
+    float ChromaBleed            : packoffset(c3.y);
+    float LineJitter             : packoffset(c3.z);
+    float TrackingStrength       : packoffset(c3.w);
+    float SignalWear             : packoffset(c4.x);
+    float Scanlines              : packoffset(c4.y);
+    float FineGrain              : packoffset(c4.z);
+    float GrainSize              : packoffset(c4.w);
+    float TextureStrength        : packoffset(c5.x);
+    float BottomVhsLines         : packoffset(c5.y);
+    float EffectKind             : packoffset(c5.z);
+    float Extra                  : packoffset(c5.w);
+    float4 Panel                 : packoffset(c6);     // Normalized top-left xMin, yMin, xMax, yMax.
+    float SdAmount               : packoffset(c7.x);
+    float CameraResponse         : packoffset(c7.y);
+    float HaloStrength           : packoffset(c7.z);
+    float HasWorldHud            : packoffset(c7.w);    // PSRestoreHud only.
+    float4 WorldHudLeft          : packoffset(c8);      // Projected bottom-left, top-left.
+    float4 WorldHudRight         : packoffset(c9);      // Projected top-right, bottom-right.
+};
+
+static const float3 LumaWeights = float3(0.2126, 0.7152, 0.0722);
+static const float NightTrip = 0.0;
+static const float Detail = 1.0;
+static const float Classic = 2.0;
+static const float Camcorder = 3.0;
+
+struct FullscreenOutput
+{
+    float4 Position : SV_Position;
+    float2 UV : TEXCOORD0;
+};
+
+FullscreenOutput VSMain(uint id : SV_VertexID)
+{
+    FullscreenOutput output;
+    output.UV = float2(id == 2 ? 2.0 : 0.0, id == 1 ? 2.0 : 0.0);
+    output.Position = float4(output.UV * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return output;
+}
+
+float4 ReadScene(float2 uv)
+{
+    return Source.SampleLevel(LinearClamp, uv, 0.0);
+}
+
+float Luma(float3 color)
+{
+    return dot(color, LumaWeights);
+}
+
+float HighlightLevel(float3 color)
+{
+    return lerp(max(color.r, max(color.g, color.b)), Luma(color), 0.22);
+}
+
+float TripLightSignal(float3 color)
+{
+    float peak = max(color.r, max(color.g, color.b));
+    return smoothstep(0.56, 0.94, lerp(peak, Luma(color), 0.20));
+}
+
+float3 TripPalette(float phase)
+{
+    const float3 colorPhase = float3(0.0, 2.0943951, 4.1887902);
+    return 0.20 + 0.80 * (0.5 + 0.5 * cos(colorPhase + phase));
+}
+
+float3 RotateHue(float3 color, float angle)
+{
+    const float3 axis = float3(0.57735027, 0.57735027, 0.57735027);
+    float3 neutral = axis * dot(axis, color);
+    float3 rotated = neutral + (color - neutral) * cos(angle) + cross(axis, color) * sin(angle);
+    return rotated + Luma(color - rotated);
+}
+
+float3 ApplyNightTrip(float2 uv, float2 pixel, float time)
+{
+    float ripples = saturate(Softness);
+    float hueFlow = saturate(ChromaBleed);
+    float lightTrails = saturate(TextureStrength);
+    float roadProtection = saturate(HighlightProtection);
+    float phase = time * 0.62831853 * clamp(Extra, 0.0, 1.5);
+
+    float2 center = uv - float2(0.50, 0.54);
+    float radius = length(center * float2(1.18, 0.92));
+    float outer = smoothstep(0.14, 0.59, radius);
+    float road = lerp(1.0, lerp(0.17, 1.0, outer), roadProtection);
+    float hudCorners = smoothstep(0.68, 0.93, uv.y) * smoothstep(0.22, 0.37, abs(center.x));
+    float protection = road * (1.0 - 0.74 * hudCorners * roadProtection);
+    float inset = smoothstep(0.0, 0.065, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+
+    float current = sin(12.0 * center.y - 2.0 * phase + 5.0 * center.x);
+    float undertow = sin(14.0 * center.x + 3.0 * phase + 4.0 * center.y);
+    float2 wave = float2(current + 0.32 * undertow, undertow - 0.26 * current);
+    float2 shiftedUv = uv + wave * float2(0.028, 0.032) * (ripples * protection * outer * inset);
+    float3 shifted = ReadScene(shiftedUv).rgb;
+
+    float hue = 2.0 * sin(phase + 6.5 * center.y - 4.0 * center.x) +
+                0.65 * cos(2.0 * phase + 5.0 * radius);
+    float peak = TripLightSignal(shifted);
+    float intensity = smoothstep(0.025, 0.34, Luma(shifted));
+    float3 color = RotateHue(shifted, hue * hueFlow * protection * (1.0 - 0.42 * peak));
+    color = lerp(color, color * TripPalette(hue) * 1.25, 0.38 * hueFlow * protection * intensity);
+
+    [branch]
+    if (lightTrails > 0.0)
+    {
+        float brightness = lerp(0.57, 1.0, outer);
+        float2 direction = float2(0.82 + 0.14 * sin(phase), 0.33 * cos(phase + 3.0 * center.x));
+        float2 perpendicular = float2(-direction.y, direction.x);
+        float2 nearOffset = direction * pixel * (4.0 + 10.0 * lightTrails) * brightness;
+        float2 sideOffset = perpendicular * pixel * (3.0 + 7.0 * lightTrails) * brightness;
+        float nearForward = TripLightSignal(ReadScene(shiftedUv + nearOffset).rgb);
+        float nearBackward = TripLightSignal(ReadScene(shiftedUv - nearOffset).rgb);
+        float crossSpread = TripLightSignal(ReadScene(shiftedUv + sideOffset).rgb) +
+                            TripLightSignal(ReadScene(shiftedUv - sideOffset).rgb);
+        float farTrail = TripLightSignal(ReadScene(shiftedUv - nearOffset * 2.25).rgb);
+        float3 tintedTrail = nearForward * TripPalette(hue + 1.3) + nearBackward * TripPalette(hue - 1.3) +
+                             0.58 * crossSpread * TripPalette(hue + 2.6) + 0.54 * farTrail * TripPalette(hue - 2.3);
+        color += tintedTrail * (0.31 * lightTrails * protection * (1.0 - 0.89 * peak));
+    }
+    return saturate(color);
+}
+
+float3 RestoreDetail(float2 uv, float2 pixel, float3 scene)
+{
+    float2 dx = float2(pixel.x, 0.0);
+    float2 dy = float2(0.0, pixel.y);
+    float center = Luma(scene);
+    float left = Luma(ReadScene(uv - dx).rgb);
+    float right = Luma(ReadScene(uv + dx).rgb);
+    float above = Luma(ReadScene(uv - dy).rgb);
+    float below = Luma(ReadScene(uv + dy).rgb);
+    float low = min(center, min(min(left, right), min(above, below)));
+    float high = max(center, max(max(left, right), max(above, below)));
+    float detail = center - 0.25 * (left + right + above + below);
+    float midtones = smoothstep(0.025, 0.12, center) * (1.0 - smoothstep(0.63, 0.94, high));
+    float edges = smoothstep(0.012, 0.065, high - low);
+    float adjusted = clamp(center + EffectStrength * midtones * edges * detail, low, high);
+    return saturate(scene + (adjusted - center));
+}
+
+// Reconstruct the original local brightness probes directly from the current and
+// previous full-resolution copies. This preserves motion response without two extra passes.
+float2 CaptureSceneProbe(float2 uv, float2 pixel)
+{
+    float2 offset = pixel * 1.2;
+    float3 topLeft = ReadScene(uv - offset).rgb;
+    float3 bottomRight = ReadScene(uv + offset).rgb;
+    float3 topRight = ReadScene(uv + offset * float2(1.0, -1.0)).rgb;
+    float3 bottomLeft = ReadScene(uv + offset * float2(-1.0, 1.0)).rgb;
+    float luma = Luma(topLeft + topRight + bottomLeft + bottomRight) * 0.25;
+    float highlights = max(max(HighlightLevel(topLeft), HighlightLevel(topRight)),
+                           max(HighlightLevel(bottomLeft), HighlightLevel(bottomRight)));
+    return float2(luma, highlights);
+}
+
+float DetectMotion(float2 uv, float2 pixel, float luma)
+{
+    uint width, height;
+    PreviousSource.GetDimensions(width, height);
+    if (width == 0 || height == 0) return 0.0;
+
+    float2 offset = pixel * 1.2;
+    float3 topLeft = PreviousSource.SampleLevel(LinearClamp, uv - offset, 0.0).rgb;
+    float3 bottomRight = PreviousSource.SampleLevel(LinearClamp, uv + offset, 0.0).rgb;
+    float3 topRight = PreviousSource.SampleLevel(LinearClamp, uv + offset * float2(1.0, -1.0), 0.0).rgb;
+    float3 bottomLeft = PreviousSource.SampleLevel(LinearClamp, uv + offset * float2(-1.0, 1.0), 0.0).rgb;
+    float historyLuma = Luma(topLeft + topRight + bottomLeft + bottomRight) * 0.25;
+    return smoothstep(0.012, 0.20, abs(luma - historyLuma));
+}
+
+float Hash(float2 pixel, float frame)
+{
+    float3 state = frac(float3(pixel.xyx) * float3(0.1031, 0.11369, 0.13787) + frame * 0.026);
+    state += dot(state, state.yzx + 19.19);
+    return frac((state.x + state.y) * state.z);
+}
+
+float Noise(float2 samplePosition, float field)
+{
+    float2 cell = floor(samplePosition);
+    float2 fraction = frac(samplePosition);
+    fraction = fraction * fraction * (3.0 - 2.0 * fraction);
+    float top = lerp(Hash(cell, field), Hash(cell + float2(1.0, 0.0), field), fraction.x);
+    float bottom = lerp(Hash(cell + float2(0.0, 1.0), field),
+                        Hash(cell + float2(1.0, 1.0), field), fraction.x);
+    return lerp(top, bottom, fraction.y);
+}
+
+float2 TapeChroma(float3 color)
+{
+    return color.rb - Luma(color);
+}
+
+float3 DecodeTape(float luma, float2 chroma)
+{
+    float green = -dot(chroma, LumaWeights.rb) / LumaWeights.g;
+    return luma + float3(chroma.x, green, chroma.y);
+}
+
+float2 CameraPixel()
+{
+    float height = min(Screen.y, 480.0);
+    float width = Screen.y > 480.0 ? floor(Screen.x * height / Screen.y + 0.5) : Screen.x;
+    return rcp(max(float2(width, height), 1.0));
+}
+
+float FieldStamp()
+{
+    return floor(max(0.0, Screen.z) * 59.94) + 1.0;
+}
+
+bool HistoryIsContinuous(float previousStamp, float stamp)
+{
+    return previousStamp >= 1.0 && stamp >= previousStamp && stamp - previousStamp <= 1.0 &&
+           Screen.w <= 0.028;
+}
+
+float4 ReadFieldPoint(Texture2D<float4> fieldTexture, float2 uv)
+{
+    uint width, height;
+    fieldTexture.GetDimensions(width, height);
+    if (width == 0 || height == 0) return 0.0;
+    int2 size = int2(width, height);
+    int2 pixel = clamp(int2(floor(uv * size)), int2(0, 0), size - 1);
+    return fieldTexture.Load(int3(pixel, 0));
+}
+
+float4 PSCaptureCamcorder(FullscreenOutput input) : SV_Target
+{
+    float2 uv = input.UV;
+    float2 pixel = CameraPixel();
+    float2 offset = pixel * float2(0.43, 0.40);
+    float3 center = ReadScene(uv).rgb;
+    float3 topLeft = ReadScene(uv - offset).rgb;
+    float3 bottomRight = ReadScene(uv + offset).rgb;
+    float3 topRight = ReadScene(uv + offset * float2(1.0, -1.0)).rgb;
+    float3 bottomLeft = ReadScene(uv + offset * float2(-1.0, 1.0)).rgb;
+    float y = Luma(center * 0.40 + (topLeft + topRight + bottomLeft + bottomRight) * 0.15);
+
+    float2 wider = pixel * float2(1.55, 0.55);
+    float3 color = (ReadScene(uv + wider).rgb +
+                    ReadScene(uv - wider).rgb +
+                    ReadScene(uv + wider * float2(1.0, -1.0)).rgb +
+                    ReadScene(uv + wider * float2(-1.0, 1.0)).rgb) * 0.175 + center * 0.30;
+    float peak = max(HighlightLevel(center),
+                     max(max(HighlightLevel(topLeft), HighlightLevel(topRight)),
+                         max(HighlightLevel(bottomLeft), HighlightLevel(bottomRight))));
+    return float4(y, TapeChroma(color), peak);
+}
+
+float4 PSAssembleCamcorder(FullscreenOutput input) : SV_Target
+{
+    float current = CameraSignal.SampleLevel(LinearClamp, input.UV, 0.0).r;
+    float4 previous = ReadFieldPoint(PreviousField, input.UV);
+    float stamp = FieldStamp();
+    if (Extra <= 0.0 || !HistoryIsContinuous(previous.a, stamp) ||
+        abs(current - previous.g) >= 0.30)
+        return float4(current, current, 0.0, stamp);
+
+    if (stamp == previous.a)
+        return float4(previous.r, current, previous.b, stamp);
+
+    float rowParity = frac(floor(input.Position.y) * 0.5) * 2.0;
+    float fieldParity = frac((stamp - 1.0) * 0.5) * 2.0;
+    if (rowParity == fieldParity)
+        return float4(current, current, 0.0, stamp);
+    return float4(previous.r, current, 1.0, stamp);
+}
+
+float3 ReconstructTape(float2 uv, float2 pixel, float3 original,
+                       float3 nearLeft, float3 nearRight, float time, float field)
+{
+    const bool classic = EffectKind == Classic;
+    float luma = Luma(original);
+    float nearLeftLuma = Luma(nearLeft);
+    float nearRightLuma = Luma(nearRight);
+    float edge = max(abs(nearLeftLuma - luma), abs(nearRightLuma - luma));
+    float protect = smoothstep(0.072, 0.28, edge);
+    float wear = sqrt(saturate(SignalWear));
+    float tapeWidth = lerp(864.0, 544.0, wear);
+    float2 tapePixel = float2(max(pixel.x, 1.0 / tapeWidth), max(pixel.y, 1.0 / 480.0));
+    float2 tapeCoordinate = uv / tapePixel;
+    float scanLine = floor(tapeCoordinate.y);
+    float2 current;
+    float motion;
+    [branch]
+    if (EffectKind == Camcorder)
+    {
+        float4 signal = CameraSignal.SampleLevel(LinearClamp, uv, 0.0);
+        float4 previous = ReadFieldPoint(PreviousField, uv);
+        current = signal.ra;
+        motion = smoothstep(0.012, 0.20, abs(signal.r - previous.g)) *
+                 (HistoryIsContinuous(previous.a, FieldStamp()) ? 1.0 : 0.0);
+    }
+    else
+    {
+        current = CaptureSceneProbe(uv, pixel);
+        motion = DetectMotion(uv, pixel, current.x);
+    }
+    float lampCore = smoothstep(0.55, 0.88, HighlightLevel(original));
+    float nearbyPeak = max(current.y, max(HighlightLevel(nearLeft), HighlightLevel(nearRight)));
+    float lampSurround = smoothstep(0.58, 0.86, nearbyPeak);
+    float preserveLamp = HighlightProtection * max(lampCore, lampSurround * 0.96);
+
+    // Moving areas reveal more horizontal time-base error across adjacent lines.
+    float baseError = Noise(float2(field * 0.093, scanLine * 0.092), 31.0) - 0.5;
+    float timingBand = smoothstep(0.27, 0.82, Noise(float2(field * 0.048, scanLine * 0.047), 19.0));
+    float screenInset = smoothstep(0.004, 0.050, min(uv.x, 1.0 - uv.x));
+    float trackingStart = 0.972 + baseError * 0.007;
+    float tracking = smoothstep(trackingStart - 0.009, trackingStart + 0.007, uv.y);
+    tracking *= 1.0 - smoothstep(0.994, 1.0, uv.y);
+    float trackingPhase = Hash(float2(scanLine, floor(field * 0.5)), 9.0) - 0.5;
+    float cycle = time * 0.2;
+    float eventPhase = frac(cycle);
+    float deckHit = step(1.0 - SignalWear * 0.70, Hash(float2(floor(cycle), 37.0), 12.0));
+    float eventLife = smoothstep(0.065, 0.098, eventPhase) * (1.0 - smoothstep(0.165, 0.224, eventPhase));
+    float eventY = lerp(0.981, 0.809, saturate((eventPhase - 0.065) / 0.159) * SignalWear);
+    float rollingDropout = (1.0 - smoothstep(0.004, 0.028, abs(uv.y - eventY))) *
+                           eventLife * deckHit * SignalWear;
+    if (BottomVhsLines < 0.5)
+    {
+        tracking = 0.0;
+        rollingDropout = 0.0;
+    }
+    float horizontalError = baseError * timingBand * (0.58 + motion * lerp(2.7, 5.6, wear)) * (classic ? 1.0 : LineJitter) +
+                            trackingPhase * tracking * TrackingStrength * 7.0 +
+                            (trackingPhase * 11.0 + baseError * 7.0) * rollingDropout;
+    float jitterX = horizontalError * tapePixel.x * screenInset * (1.0 - max(protect * 0.78, preserveLamp));
+    float2 jitter = float2(jitterX, 0.0);
+
+    // Soft detail goes through a narrower luma bandwidth. Sharp edges keep
+    // most of the original bandwidth, and a small black pedestal lifts shadows.
+    float2 row = uv + jitter;
+    float wideLeft = Luma(ReadScene(row - tapePixel * float2(2.75, 0.12)).rgb);
+    float wideRight = Luma(ReadScene(row + tapePixel * float2(2.75, 0.12)).rgb);
+    float3 shifted = ReadScene(row).rgb;
+    float localLuma = Luma(shifted);
+    float blurred = localLuma * 0.32 + (nearLeftLuma + nearRightLuma) * 0.20 +
+                    (wideLeft + wideRight) * 0.14;
+    float lowContrastSoftness = lerp(0.70 + 0.26 * wear, 0.16, protect);
+    float tapeLuma = lerp(localLuma, blurred, lowContrastSoftness * (classic ? 1.0 : Softness));
+    float blackPedestal = smoothstep(0.003, 0.033, tapeLuma) *
+                          (1.0 - smoothstep(0.08, 0.32, tapeLuma));
+    tapeLuma += blackPedestal * lerp(0.008, 0.019, wear);
+
+    // The color signal trails luma at different phases on three lines.
+    float fieldParity = frac((scanLine + field) * 0.5) * 2.0 - 1.0;
+    float delay = lerp(1.25, 3.10, wear) + lerp(0.25, 1.05, wear) * fieldParity + baseError * 1.2;
+    float2 colorCenter = row - float2(delay * tapePixel.x, 0.0);
+    float2 colorLine = TapeChroma(ReadScene(colorCenter).rgb);
+    float2 colorAbove = TapeChroma(ReadScene(colorCenter - tapePixel * float2(1.7, 1.0)).rgb);
+    float2 colorBelow = TapeChroma(ReadScene(colorCenter - tapePixel * float2(3.9, -1.0)).rgb);
+    float2 colorTail = TapeChroma(ReadScene(colorCenter - tapePixel * float2(6.2, 0.0)).rgb);
+    float2 bled = colorLine * float2(0.36, 0.44) + colorAbove * float2(0.23, 0.18) +
+                  colorBelow * float2(0.22, 0.19) + colorTail * float2(0.19, 0.19);
+    float2 chroma = lerp(TapeChroma(shifted), bled, saturate(lerp(0.84, 0.39, protect) * (classic ? 1.0 : ChromaBleed)));
+    chroma *= lerp(0.92, 0.65, wear) + 0.08 * smoothstep(0.05, 0.61, luma);
+
+    float darkTexture = smoothstep(0.010, 0.083, luma) * (1.0 - smoothstep(0.18, 0.55, luma));
+    float broadMottle = Noise(tapeCoordinate / float2(13.0, 4.0) + float2(field * 0.063, 0.0), 43.0);
+    float fineMottle = Noise(tapeCoordinate / float2(5.4, 1.35) - float2(field * 0.31, 0.0), 71.0);
+    float mottle = broadMottle * 0.69 + fineMottle * 0.31 - 0.5;
+    tapeLuma += mottle * (0.14 * darkTexture * TextureStrength) * (1.0 - protect * 0.60);
+    chroma += float2(mottle * 0.15, (fineMottle - broadMottle) * 0.13) *
+              darkTexture * TextureStrength;
+
+    float scanlineSpacing = max(2.0 * pixel.y, 1.0 / 420.0);
+    float linePattern = 0.5 + 0.5 * cos((uv.y - 0.5 * pixel.y) * (6.2831853 / scanlineSpacing));
+    tapeLuma *= 1.0 - (classic ? 0.0 : Scanlines) * linePattern;
+
+    float dropout = smoothstep(0.60, 0.93, Noise(float2(tapeCoordinate.x * 0.019, scanLine), field * 0.07));
+    float trackingNoise = (trackingPhase * 0.043 + dropout * 0.034) * tracking * TrackingStrength +
+                          (trackingPhase * 0.072 + dropout * 0.082) * rollingDropout;
+    tapeLuma += trackingNoise * (1.0 - protect * 0.76);
+    chroma += float2(-0.32, 0.21) * trackingNoise;
+    return lerp(DecodeTape(tapeLuma, chroma), original, preserveLamp);
+}
+
+float3 GradePicture(float3 color, float2 uv, float2 pixel, float field)
+{
+    float2 grainPixel = max(pixel, float2(1.0 / 1280.0, 1.0 / 720.0)) * max(GrainSize, 1.0);
+    float grain = Hash(floor(uv / grainPixel), field) - 0.5;
+    float sourceLuma = Luma(color);
+    float grainMask = smoothstep(0.006, 0.080, sourceLuma) *
+                      (1.0 - 0.82 * smoothstep(0.25, 0.90, sourceLuma));
+    float3 exposed = (color + grain * 0.20 * FineGrain * grainMask) * exp2(Exposure);
+    const float contrastPivot = 0.42;
+    float3 contrasted = (exposed - contrastPivot) * Contrast + contrastPivot;
+    float luma = Luma(contrasted);
+    float3 saturated = lerp(luma.xxx, contrasted, Saturation);
+    float tintWeight = smoothstep(0.01, 0.24, luma) * (1.0 - 0.5 * smoothstep(0.75, 1.0, luma));
+    float3 tint = float3(0.075, -0.010, -0.115) * ColorTemperature * tintWeight;
+    float2 edge = (uv - 0.5) * 2.0;
+    float falloff = smoothstep(0.25, 1.70, dot(edge, edge)) * Vignette;
+    return (saturated + tint) * (1.0 - falloff);
+}
+
+float3 ApplyCamcorderSignal(float2 uv, float3 picture, float3 original,
+                            float3 nearLeft, float3 nearRight)
+{
+    float4 camera = CameraSignal.SampleLevel(LinearClamp, uv, 0.0);
+    float originalY = Luma(original);
+    float edge = max(abs(Luma(nearLeft) - originalY), abs(Luma(nearRight) - originalY));
+    float edgeProtect = smoothstep(0.055, 0.23, edge);
+    float bright = max(smoothstep(0.64, 0.92, HighlightLevel(original)),
+                       smoothstep(0.72, 0.94, camera.a) * 0.75);
+    float sdAmount = saturate(SdAmount);
+    float y = lerp(Luma(picture), camera.r, sdAmount * (1.0 - 0.82 * edgeProtect) * (1.0 - 0.90 * bright));
+    float2 chroma = lerp(TapeChroma(picture), camera.gb,
+                         sdAmount * (1.0 - 0.58 * edgeProtect) * (1.0 - 0.82 * bright));
+
+    float4 held = ReadFieldPoint(CurrentField, uv);
+    float movement = abs(camera.r - held.r);
+    float usableMotion = smoothstep(0.012, 0.045, movement) * (1.0 - smoothstep(0.16, 0.28, movement));
+    float weave = Extra * held.b * usableMotion * (1.0 - 0.82 * bright) * (1.0 - 0.54 * edgeProtect);
+    y += (held.r - camera.r) * weave;
+    return DecodeTape(y, chroma);
+}
+
+float3 FinishCamcorder(float2 uv, float3 color, float3 original)
+{
+    float cameraResponse = saturate(CameraResponse);
+    float haloStrength = clamp(HaloStrength, 0.0, 0.35);
+    float3 positive = max(color, 0.0);
+    float y = Luma(positive);
+    float low = smoothstep(0.005, 0.058, y) * (1.0 - smoothstep(0.22, 0.47, y));
+    float lift = 0.014 * low;
+    float peak = HighlightLevel(positive);
+    float shoulder = max(0.0, peak - 0.70) * smoothstep(0.70, 1.04, peak) * 0.145;
+    float blue = smoothstep(0.015, 0.18, positive.b - positive.r);
+    float3 cool = float3(-0.007, 0.000, 0.012) * low * (0.45 + 0.55 * blue);
+    float deepest = 1.0 - smoothstep(0.025, 0.18, y);
+    float3 neutralShadows = (y.xxx - positive) * (0.32 * deepest);
+    float3 warm = float3(0.016, 0.004, -0.011) * smoothstep(0.57, 0.94, peak);
+
+    float3 exposed = color + cameraResponse * (lift - shoulder + cool + neutralShadows + warm);
+    if (haloStrength <= 0.0)
+        return exposed;
+
+    float2 spread = CameraPixel() * float2(1.10, 0.82);
+    float2 mirroredSpread = spread * float2(-1.0, 1.0);
+    float4 nearbyPeaks = float4(CameraSignal.SampleLevel(LinearClamp, uv - spread, 0.0).a,
+                                CameraSignal.SampleLevel(LinearClamp, uv + spread, 0.0).a,
+                                CameraSignal.SampleLevel(LinearClamp, uv - mirroredSpread, 0.0).a,
+                                CameraSignal.SampleLevel(LinearClamp, uv + mirroredSpread, 0.0).a);
+    float nearby = dot(smoothstep(0.80, 0.99, nearbyPeaks), float4(0.25, 0.25, 0.25, 0.25));
+    float core = smoothstep(0.72, 0.98, HighlightLevel(original));
+    float halo = max(0.0, nearby - 0.72 * core) * (1.0 - 0.65 * core);
+    return exposed + float3(1.0, 0.91, 0.79) * (haloStrength * halo);
+}
+
+float4 PSMain(FullscreenOutput input) : SV_Target
+{
+    float2 uv = input.UV;
+    float4 original = ReadScene(uv);
+    if (EffectStrength <= 0.0) return original;
+
+    bool panelVisible = all(Panel.zw > Panel.xy);
+    if (panelVisible && all(uv >= Panel.xy) && all(uv <= Panel.zw))
+        return original;
+
+    float2 pixel = rcp(max(Screen.xy, 1.0));
+    float time = max(Screen.z, 0.0);
+    [branch]
+    if (EffectKind == NightTrip)
+        return float4(lerp(original.rgb, ApplyNightTrip(uv, pixel, time), EffectStrength), original.a);
+    [branch]
+    if (EffectKind == Detail)
+        return float4(RestoreDetail(uv, pixel, original.rgb), original.a);
+
+    float field = floor(frac(time / 256.0) * (256.0 * 59.94));
+    float2 chromaOffset = pixel * float2(1.35, 0.38);
+    float3 picture = original.rgb;
+    float3 before = original.rgb;
+    float3 after = original.rgb;
+    if (TapeStrength > 0.0 || EffectKind == Camcorder)
+    {
+        before = ReadScene(uv - chromaOffset).rgb;
+        after = ReadScene(uv + chromaOffset).rgb;
+    }
+    [branch]
+    if (TapeStrength > 0.0)
+    {
+        float3 tape = saturate(ReconstructTape(uv, pixel, original.rgb, before, after, time, field));
+        picture = lerp(original.rgb, tape, TapeStrength);
+    }
+    [branch]
+    if (EffectKind == Classic)
+        return float4(lerp(original.rgb, picture, EffectStrength), original.a);
+    [branch]
+    if (EffectKind == Camcorder && (SdAmount > 0.0 || Extra > 0.0))
+        picture = ApplyCamcorderSignal(uv, picture, original.rgb, before, after);
+
+    float3 graded = GradePicture(picture, uv, pixel, field);
+    [branch]
+    if (EffectKind == Camcorder)
+        graded = FinishCamcorder(uv, graded, original.rgb);
+    return float4(lerp(original.rgb, saturate(graded), EffectStrength), original.a);
+}
+
+float WorldHudSide(float2 uv, float2 start, float2 end)
+{
+    float2 along = (end - start) * Screen.xy;
+    float2 delta = (uv - start) * Screen.xy;
+    return (along.x * delta.y - along.y * delta.x) / max(length(along), 0.01);
+}
+
+float4 PSRestoreHud(FullscreenOutput input) : SV_Target
+{
+    float2 uv = input.UV;
+    float coverage = 0.0;
+    [branch]
+    if (Screen.w > 0.0)
+    {
+        float2 pixel = rcp(max(Screen.xy, 1.0));
+        float alpha = HudMask.SampleLevel(LinearClamp, uv, 0.0).a;
+        // Include nearby pixels to protect the antialiased edges of text and dials.
+        alpha = max(alpha, 0.68 * max(
+            max(HudMask.SampleLevel(LinearClamp, uv + float2(pixel.x, 0.0), 0.0).a,
+                HudMask.SampleLevel(LinearClamp, uv - float2(pixel.x, 0.0), 0.0).a),
+            max(HudMask.SampleLevel(LinearClamp, uv + float2(0.0, pixel.y), 0.0).a,
+                HudMask.SampleLevel(LinearClamp, uv - float2(0.0, pixel.y), 0.0).a)));
+        coverage = smoothstep(0.006, 0.12, alpha);
+    }
+
+    // The native cockpit indicator is drawn outside the game's HUD render graph.
+    if (all(Panel.zw > Panel.xy) && all(uv >= Panel.xy) && all(uv <= Panel.zw))
+        coverage = 1.0;
+
+    // World-space menu cards are part of the camera image, outside the stock UI texture.
+    [branch]
+    if (HasWorldHud > 0.0)
+    {
+        float4 distances = float4(
+            WorldHudSide(uv, WorldHudLeft.xy, WorldHudLeft.zw),
+            WorldHudSide(uv, WorldHudLeft.zw, WorldHudRight.xy),
+            WorldHudSide(uv, WorldHudRight.xy, WorldHudRight.zw),
+            WorldHudSide(uv, WorldHudRight.zw, WorldHudLeft.xy));
+        float inside = max(min(min(distances.x, distances.y), min(distances.z, distances.w)),
+            -max(max(distances.x, distances.y), max(distances.z, distances.w)));
+        coverage = max(coverage, smoothstep(-2.0, 0.0, inside));
+    }
+    return float4(ReadScene(uv).rgb, coverage);
+}

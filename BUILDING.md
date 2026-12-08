@@ -18,9 +18,9 @@ dotnet build mods/custom-music/NR.CustomMusic.csproj -c Release "-p:GameDir=$gam
 pwsh -File tools/Package-Mods.ps1 -GameDir $game
 ```
 
-Готовые архивы появятся в `dist`. Параметр `-Mod` позволяет собрать один архив. Доступны `custom-music`, `any-spec`, `real-names`, `game-logic-optimizer`, `render-optimizer`, `render-optimizer-max`, `drive-view`, `native-hud`, `night-tape` и `night-trip`.
+Готовые архивы появятся в `dist`. Параметр `-Mod` позволяет собрать один архив. Доступны `custom-music`, `any-spec`, `real-names`, `game-logic-optimizer`, `render-optimizer`, `render-optimizer-max`, `drive-view`, `native-hud`, `night-tape`, `night-tape-bepinex` и `night-trip`.
 
-ZIP Night Tape собирает Classic, Studio и Camcorder. Drive View также включает шейдер Camcorder, поскольку он нужен его пресету. ReShade компилирует шейдеры при запуске игры.
+ZIP Night Tape для ReShade собирает Classic, Studio и Camcorder. Drive View также включает шейдер Camcorder, поскольку он нужен его пресету. Night Tape Studio для BepInEx собирается из проекта в `mods/night-tape/native`.
 
 ## Проверка перед выпуском
 
@@ -28,6 +28,7 @@ ZIP Night Tape собирает Classic, Studio и Camcorder. Drive View так�
 - Для Render Optimizer проверьте оба профиля, `Graphics → Render scale` и проигрывание игровых видео.
 - Для Native HUD проверьте независимое изменение размеров буферов интерфейса и мира.
 - Для Drive View проверьте штатный FOV, фиксированный FOV из салона и показ передачи.
+- Для Night Tape Studio на Direct3D 11 проверьте защиту штатного HUD и карточки соперника, а также смену разрешения.
 - Для эффектов ReShade проверьте компиляцию, выбор пресетов и возврат к исходному кадру.
 
-Версия DLL и атрибут `BepInPlugin` меняются вместе. Релиз для версии игры привязан к тегу `nr-<версия игры>`. В Git хранятся исходники, инструкции и настройки. Файлы игры, interop, сохранения, логи, профили и пользовательские треки остаются локальными.
+Версия DLL и атрибут `BepInPlugin` меняются вместе. Теги выпусков включают версию игры, например `nr-3.3.12` и `nr-3.3.12-hud-realnames`. В Git хранятся исходники, инструкции и настройки. Файлы игры, interop, сохранения, логи, профили и пользовательские треки остаются локальными.

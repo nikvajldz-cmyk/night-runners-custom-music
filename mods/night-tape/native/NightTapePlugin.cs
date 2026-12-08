@@ -1,0 +1,464 @@
+#nullable disable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Threading;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
+using Il2CppInterop.Runtime.Attributes;
+using Il2CppInterop.Runtime.Injection;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+[assembly: SupportedOSPlatform("windows6.1")]
+
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.2")]
+public sealed class NightTapePlugin : BasePlugin
+{
+    public override void Load()
+    {
+        if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
+        {
+            Log.LogWarning("Night Tape Studio requires Windows x64 with a Direct3D 11 renderer.");
+            return;
+        }
+        if (HasReShadeProxy())
+        {
+            Log.LogInfo("ReShade owns the post-processing path. Night Tape Studio's native renderer is idle.");
+            return;
+        }
+#if NIGHT_TAPE_LAB
+        NightTapeLab.Prepare();
+#endif
+        var runtime = new TapeStudioRuntime(Config, Log);
+        ClassInjector.RegisterTypeInIl2Cpp<NightTapeStudioBehaviour>();
+        AddComponent<NightTapeStudioBehaviour>().Initialize(runtime);
+    }
+
+    private static bool HasReShadeProxy()
+    {
+        foreach (string file in new[] { "dxgi.dll", "d3d11.dll" })
+        {
+            string proxy = Path.Combine(Paths.GameRootPath, file);
+            if (File.Exists(proxy) &&
+                string.Equals(FileVersionInfo.GetVersionInfo(proxy).ProductName, "ReShade", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+}
+
+public sealed class NightTapeStudioBehaviour : MonoBehaviour
+{
+    private TapeStudioRuntime runtime;
+
+    public NightTapeStudioBehaviour(IntPtr pointer) : base(pointer) { }
+
+    [HideFromIl2Cpp]
+    internal void Initialize(TapeStudioRuntime value) => runtime = value;
+
+    private void Update()
+    {
+        runtime?.Tick();
+#if NIGHT_TAPE_LAB
+        if (runtime != null) NightTapeLab.Tick(runtime);
+#endif
+    }
+
+    private void LateUpdate() => runtime?.RefreshWorldHud();
+    private void OnGUI() => runtime?.Draw();
+    private void OnApplicationFocus(bool focus) { if (!focus) runtime?.FocusLost(); }
+    private void OnApplicationQuit() => runtime?.Dispose();
+    private void OnDestroy() => runtime?.Dispose();
+}
+
+internal sealed class TapeStudioRuntime : IDisposable
+{
+    private const int DeleteKey = 0x2E;
+    private const int PresetCycleKey = 0x77;
+    private readonly ConfigFile config;
+    private readonly ManualLogSource log;
+    private readonly ConfigEntry<TapeEffect> selectedEffectEntry;
+    private readonly ConfigEntry<bool> bottomVhsLinesEntry;
+    private readonly ConfigEntry<bool> protectHudEntry;
+    private readonly ConfigEntry<string> effectOrderEntry;
+    private readonly TapeLayerState[] layers;
+    private readonly bool[] enabledEffects;
+    private readonly TapeEffect[] effectOrder;
+    private readonly NativeDriveView driveView;
+    private readonly bool blockDriver;
+    private readonly NightTapeStudioPanel panel = new();
+    private D3D11TapeRenderer renderer;
+    private NativeHudCapture hudCapture;
+    private WorldHudProtection worldHud;
+    private TapeStackFrame published;
+    private TapeStackPreset? stackPreset;
+    private bool frameDirty = true;
+    private TapePanelBounds publishedBounds;
+    private TapePanelBounds publishedGear;
+    private TapeHudQuad publishedWorldHud;
+    private bool startAttempted;
+    private bool rendererInstalled;
+    private bool disposed;
+    private bool dirty;
+    private bool deleteHeld;
+    private bool cycleHeld;
+    private bool warnedUi;
+    private bool cursorOwned;
+    private bool priorCursorVisible;
+    private CursorLockMode priorLock;
+    private RCC_CarControllerV3 driverOwned;
+
+    internal TapeStudioRuntime(ConfigFile config, ManualLogSource log)
+    {
+        this.config = config;
+        this.log = log;
+        config.SaveOnConfigSet = false;
+        selectedEffectEntry = config.Bind("Studio", "SelectedEffect", TapeEffect.Studio, "Effect shown in the controls panel.");
+        if (!Enum.IsDefined(typeof(TapeEffect), selectedEffectEntry.Value)) selectedEffectEntry.Value = TapeEffect.Studio;
+        bottomVhsLinesEntry = config.Bind("Studio", "BottomVhsLines", false,
+            "Show the fixed band and intermittent horizontal VHS tearing at the bottom of the frame.");
+        protectHudEntry = config.Bind("Studio", "ProtectHUD", true,
+            "Keep the original stock HUD, meet-spot racer card and Drive View gear indicator when applying effects.");
+        blockDriver = config.Bind("Studio", "BlockDrivingControls", true, "Pause driving input while the Delete panel is open.").Value;
+        var effects = Enum.GetValues<TapeEffect>();
+        effectOrderEntry = config.Bind("Studio", "EffectOrder", string.Join(",", effects), "Effect order, from input to output.");
+        effectOrder = ReadEffectOrder(effectOrderEntry.Value, effects);
+        layers = new TapeLayerState[effects.Length];
+        enabledEffects = new bool[effects.Length];
+        foreach (var effect in effects)
+        {
+            var layer = new TapeLayerState(config, effect);
+            layers[(int)effect] = layer;
+            enabledEffects[(int)effect] = layer.Enabled;
+        }
+        driveView = new NativeDriveView(config, log);
+        UpdatePanel();
+        panel.PresetSelected = Select;
+        panel.SettingsChanged = Change;
+        panel.EffectSelected = SelectEffect;
+        panel.EffectEnabledChanged = SetEffectEnabled;
+        panel.ExtraChanged = value => Change(Selected.Current.WithExtra(value));
+        panel.BottomVhsLinesChanged = SetBottomVhsLines;
+        panel.ProtectHudChanged = SetProtectHud;
+        panel.EffectMoved = MoveEffect;
+        panel.StackPresetSelected = SelectStackPreset;
+        panel.DriveOptionsChanged = SetDriveOptions;
+        panel.SaveRequested = Save;
+        panel.VisibilityChanged = OnVisibilityChanged;
+        PublishFrame();
+        dirty = true;
+        Save();
+        log.LogInfo("Night Tape Studio: Delete opens the effect stack and F8 cycles presets for the selected effect.");
+    }
+
+    private TapeLayerState Selected => layers[(int)selectedEffectEntry.Value];
+
+    internal void Tick()
+    {
+        if (disposed) return;
+        if (!startAttempted && Time.frameCount >= 8) StartRenderer();
+        driveView.Tick();
+
+        bool focused = Application.isFocused;
+        if (Press(DeleteKey, ref deleteHeld, focused)) panel.Toggle();
+        if (Press(PresetCycleKey, ref cycleHeld, focused) && !panel.IsDriveSelected && Selected.Effect != TapeEffect.Detail)
+            Select((TapePreset)(((int)Selected.Preset + 1) % 5));
+        PublishFrame();
+        if (!panel.IsOpen) return;
+
+        var nowDriving = GodConstant.Instance?.floatingPoint_drivingScene?.playerCar;
+        if (driverOwned && nowDriving != driverOwned) panel.SetVisible(false);
+        if (panel.IsOpen && cursorOwned)
+        {
+            Cursor.lockState = (CursorLockMode)CursorLockMode.None;
+            Cursor.visible = true;
+            PublishFrame();
+        }
+    }
+
+    internal void Draw()
+    {
+        if (disposed) return;
+        try
+        {
+            driveView.Draw();
+            if (panel.IsOpen) panel.Draw();
+        }
+        catch (Exception error)
+        {
+            if (!warnedUi)
+            {
+                warnedUi = true;
+                log.LogWarning($"Night Tape Studio panel: {error}");
+            }
+            panel.SetVisible(false);
+        }
+    }
+
+    internal void Select(TapePreset target)
+    {
+        var layer = Selected;
+        if (disposed || !Enum.IsDefined(typeof(TapePreset), target) || target == layer.Preset) return;
+        layer.Select(target);
+        stackPreset = null;
+        UpdateEffects(save: true);
+        log.LogInfo($"Night Tape {layer.Effect} preset: {target}");
+    }
+
+    private void SelectEffect(TapeEffect effect)
+    {
+        if (disposed || !Enum.IsDefined(typeof(TapeEffect), effect) || Selected.Effect == effect) return;
+        selectedEffectEntry.Value = effect;
+        UpdatePanel();
+        dirty = true;
+        Save();
+        PublishFrame();
+    }
+
+    private void SetEffectEnabled(TapeEffect effect, bool enabled)
+    {
+        if (disposed || !Enum.IsDefined(typeof(TapeEffect), effect)) return;
+        var layer = layers[(int)effect];
+        if (layer.Enabled == enabled) return;
+        layer.Enabled = enabledEffects[(int)effect] = enabled;
+        stackPreset = null;
+        UpdateEffects(save: true);
+    }
+
+    private void Change(TapeFrameSettings settings)
+    {
+        if (disposed || settings == null || settings.Effect != Selected.Effect || ReferenceEquals(settings, Selected.Current)) return;
+        Selected.Edit(settings);
+        stackPreset = null;
+        UpdateEffects(save: false);
+    }
+
+    private void SetBottomVhsLines(bool enabled)
+    {
+        if (disposed || bottomVhsLinesEntry.Value == enabled) return;
+        bottomVhsLinesEntry.Value = enabled;
+        UpdateEffects(save: true);
+    }
+
+    private void SetProtectHud(bool enabled)
+    {
+        if (disposed || protectHudEntry.Value == enabled) return;
+        protectHudEntry.Value = enabled;
+        UpdateEffects(save: true);
+    }
+
+    private void SetDriveOptions(NativeDriveViewOptions options)
+    {
+        if (disposed || driveView.Options == options) return;
+        driveView.Apply(options);
+        UpdateEffects(save: !panel.IsAdjusting);
+    }
+
+    private void MoveEffect(TapeEffect effect, int offset)
+    {
+        if (disposed || (offset != -1 && offset != 1)) return;
+        int from = Array.IndexOf(effectOrder, effect);
+        int to = from + offset;
+        if (from < 0 || to < 0 || to >= effectOrder.Length) return;
+        (effectOrder[from], effectOrder[to]) = (effectOrder[to], effectOrder[from]);
+        effectOrderEntry.Value = string.Join(",", effectOrder);
+        stackPreset = null;
+        UpdateEffects(save: true);
+    }
+
+    private void SelectStackPreset(TapeStackPreset preset)
+    {
+        if (disposed || !Enum.IsDefined(typeof(TapeStackPreset), preset)) return;
+        var (effect, layerPreset) = preset switch
+        {
+            TapeStackPreset.Handycam => (TapeEffect.Studio, TapePreset.Handycam),
+            TapeStackPreset.WornTape => (TapeEffect.Studio, TapePreset.WornTape),
+            TapeStackPreset.Camcorder => (TapeEffect.Camcorder, TapePreset.StreetVhs),
+            TapeStackPreset.NightTrip => (TapeEffect.NightTrip, TapePreset.StreetVhs),
+            _ => (TapeEffect.Studio, TapePreset.StreetVhs)
+        };
+        foreach (var layer in layers)
+            layer.Enabled = enabledEffects[(int)layer.Effect] = preset != TapeStackPreset.Original && layer.Effect == effect;
+        if (preset != TapeStackPreset.Original)
+        {
+            selectedEffectEntry.Value = effect;
+            layers[(int)effect].Select(layerPreset);
+        }
+        stackPreset = preset;
+        UpdateEffects(save: true);
+    }
+
+    private static TapeEffect[] ReadEffectOrder(string configured, TapeEffect[] available)
+    {
+        var order = new List<TapeEffect>(available.Length);
+        foreach (string token in configured.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (Enum.TryParse(token, true, out TapeEffect effect) &&
+                Array.IndexOf(available, effect) >= 0 && !order.Contains(effect))
+                order.Add(effect);
+        }
+        foreach (var effect in available)
+            if (!order.Contains(effect)) order.Add(effect);
+        return order.ToArray();
+    }
+
+    private void UpdatePanel()
+    {
+        var layer = Selected;
+        panel.SetOptions(layer.Current.WithBottomVhsLines(bottomVhsLinesEntry.Value), layer.Preset, layer.Effect, enabledEffects);
+        panel.SetGlobalOptions(protectHudEntry.Value, effectOrder);
+        panel.SetDriveOptions(driveView.Options);
+        panel.SetStackPreset(stackPreset);
+    }
+
+    private void UpdateEffects(bool save)
+    {
+        UpdatePanel();
+        dirty = true;
+        frameDirty = true;
+        PublishFrame();
+        if (save) Save();
+    }
+
+    private void StartRenderer()
+    {
+        startAttempted = true;
+        if (SystemInfo.graphicsDeviceType != (GraphicsDeviceType)GraphicsDeviceType.Direct3D11)
+        {
+            log.LogWarning($"Night Tape Studio detected {SystemInfo.graphicsDeviceType}. Use -force-d3d11 for the effect.");
+            return;
+        }
+        hudCapture = new NativeHudCapture(log);
+        renderer = new D3D11TapeRenderer(log, () => Volatile.Read(ref published), hudCapture);
+        rendererInstalled = renderer.Install();
+        if (rendererInstalled)
+        {
+            worldHud = new WorldHudProtection(log);
+            log.LogInfo("Night Tape Studio attached to the D3D11 presentation path.");
+        }
+        else
+        {
+            hudCapture.Dispose();
+            hudCapture = null;
+        }
+        frameDirty = true;
+        PublishFrame();
+    }
+
+    private void PublishFrame()
+    {
+        var bounds = panel.TryGetPanelRectNormalized(out var rectangle) ? Bounds(rectangle) : default;
+        var gear = protectHudEntry.Value && driveView.TryGetGearBoundsNormalized(out var gearRect) ? Bounds(gearRect) : default;
+        if (!frameDirty && publishedBounds.Equals(bounds) && publishedGear.Equals(gear)) return;
+        frameDirty = false;
+        publishedBounds = bounds;
+        publishedGear = gear;
+        var active = new List<TapeFrameSettings>(layers.Length);
+        foreach (var effect in effectOrder)
+        {
+            var layer = layers[(int)effect];
+            if (!layer.Enabled || !layer.Current.Enabled) continue;
+            active.Add(layer.Current.WithBottomVhsLines(bottomVhsLinesEntry.Value).WithPanel(bounds));
+        }
+        hudCapture?.SetEnabled(protectHudEntry.Value && active.Count > 0);
+        // The render thread sees one immutable snapshot for the entire frame.
+        Volatile.Write(ref published, new TapeStackFrame(active.ToArray(), protectHudEntry.Value, gear,
+            protectHudEntry.Value ? publishedWorldHud : default));
+    }
+
+    internal void RefreshWorldHud()
+    {
+        var current = published;
+        if (disposed || worldHud == null || current == null) return;
+        var projected = current.Enabled && current.ProtectHud ? worldHud.ProjectCard() : default;
+        if (publishedWorldHud.Equals(projected)) return;
+        publishedWorldHud = projected;
+        Volatile.Write(ref published, new TapeStackFrame(current.Layers, current.ProtectHud, current.GearBounds, projected));
+    }
+
+    private static TapePanelBounds Bounds(Rect rect) => new(rect.xMin, rect.yMin, rect.xMax, rect.yMax);
+
+    private void OnVisibilityChanged(bool visible)
+    {
+        if (visible)
+        {
+            priorLock = Cursor.lockState;
+            priorCursorVisible = Cursor.visible;
+            cursorOwned = true;
+            Cursor.lockState = (CursorLockMode)CursorLockMode.None;
+            Cursor.visible = true;
+            var car = GodConstant.Instance?.floatingPoint_drivingScene?.playerCar;
+            if (blockDriver && car && car.canControl)
+            {
+                driverOwned = car;
+                car.canControl = false;
+            }
+        }
+        else
+        {
+            if (driverOwned && GodConstant.Instance?.floatingPoint_drivingScene?.playerCar == driverOwned)
+                driverOwned.canControl = true;
+            driverOwned = null;
+            if (cursorOwned)
+            {
+                Cursor.lockState = priorLock;
+                Cursor.visible = priorCursorVisible;
+                cursorOwned = false;
+            }
+            Save();
+        }
+        PublishFrame();
+    }
+
+    internal void FocusLost()
+    {
+        if (!disposed && panel.IsOpen) panel.SetVisible(false);
+    }
+
+    private void Save()
+    {
+        if (!dirty) return;
+        try
+        {
+            config.Save();
+            dirty = false;
+        }
+        catch (Exception error) { log.LogWarning($"Night Tape Studio could not save settings: {error.Message}"); }
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        panel.SetVisible(false);
+        Save();
+        renderer?.Dispose();
+        hudCapture?.Dispose();
+        worldHud?.Dispose();
+        driveView.Dispose();
+    }
+
+#if NIGHT_TAPE_LAB
+    internal bool LabReady => rendererInstalled;
+    internal NightTapeStudioPanel LabPanel => panel;
+    internal void LabChange(TapeParameter key, float value) => Change(Selected.Current.With(key, value));
+    internal void LabSave() => Save();
+#endif
+
+    private static bool Press(int virtualKey, ref bool wasHeld, bool focused)
+    {
+        bool held = (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+        bool pressed = focused && held && !wasHeld;
+        wasHeld = held;
+        return pressed;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int virtualKey);
+}

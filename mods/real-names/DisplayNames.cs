@@ -11,6 +11,7 @@ namespace NR.RealNames;
 [HarmonyPatch]
 internal static class CarNames
 {
+    private const float AuctionTitleFontSizeMin = 75f;
     private static readonly Regex YearSuffix = new(@" \([0-9]{4}\)$", RegexOptions.CultureInvariant);
 
     [HarmonyPostfix]
@@ -57,8 +58,8 @@ internal static class CarNames
         // Both paper layouts can truncate longer real titles at the stock autosize limits.
         // A lower minimum gives TMP room to fit them while retaining the stock maximum.
         var title = __instance.auction_carName?.text_;
-        if (title != null && title.enableAutoSizing && title.fontSizeMin > 95f)
-            title.fontSizeMin = 95f;
+        if (title != null && title.enableAutoSizing && title.fontSizeMin > AuctionTitleFontSizeMin)
+            title.fontSizeMin = AuctionTitleFontSizeMin;
     }
 
     [HarmonyPostfix]

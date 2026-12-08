@@ -1,0 +1,988 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Text;
+using System.Threading;
+using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP.Hook;
+using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
+
+[SupportedOSPlatform("windows6.1")]
+internal sealed unsafe class D3D11TapeRenderer : IDisposable
+{
+    private const string ShaderResource = "NR.NightTape.NightTapeStudio.hlsl";
+    private const int PresentSlot = 8;
+    private const int Present1Slot = 22;
+    private static readonly object HookGate = new();
+    private static D3D11TapeRenderer activeRenderer;
+    private static INativeDetour presentHook;
+    private static INativeDetour present1Hook;
+    private static readonly PresentCall PresentCallback = Present;
+    private static readonly Present1Call Present1Callback = Present1;
+
+    [ThreadStatic]
+    private static bool insidePresent;
+
+    private readonly ManualLogSource log;
+    private readonly Func<TapeStackFrame> readSettings;
+    private readonly NativeHudCapture hudCapture;
+    private readonly object renderGate = new();
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private byte[] vertexBytecode = Array.Empty<byte>();
+    private byte[] pixelBytecode = Array.Empty<byte>();
+    private byte[] hudBytecode = Array.Empty<byte>();
+    private byte[] captureBytecode = Array.Empty<byte>();
+    private byte[] assembleBytecode = Array.Empty<byte>();
+    private DeviceResources graphics;
+    private ID3D11Device* unsupportedDevice;
+    private nint lastChain;
+    private int lastLoggedStack;
+    private bool failed;
+    private bool announced;
+    private bool announcedHud;
+    private bool announcedWorldHud;
+    private bool warnedHud;
+    private bool warnedFormat;
+    private bool disposed;
+
+    internal D3D11TapeRenderer(ManualLogSource log, Func<TapeStackFrame> read, NativeHudCapture hudCapture = null)
+    {
+        this.log = log;
+        readSettings = read;
+        this.hudCapture = hudCapture;
+    }
+
+    internal bool Install()
+    {
+        if (!OperatingSystem.IsWindows() || !Environment.Is64BitProcess)
+        {
+            log.LogWarning("Night Tape Studio needs a 64-bit Windows D3D11 game.");
+            return false;
+        }
+
+        try
+        {
+            lock (HookGate)
+            {
+                if (disposed)
+                    return false;
+                if (activeRenderer == this)
+                    return true;
+                if (activeRenderer != null)
+                    throw new InvalidOperationException("Another Night Tape renderer is active.");
+
+                using Stream source = typeof(D3D11TapeRenderer).Assembly.GetManifestResourceStream(ShaderResource)
+                    ?? throw new InvalidOperationException($"Missing embedded resource {ShaderResource}.");
+                using var shader = new MemoryStream();
+                source.CopyTo(shader);
+                byte[] shaderSource = shader.ToArray();
+                vertexBytecode = Compile(shaderSource, "VSMain", "vs_5_0");
+                pixelBytecode = Compile(shaderSource, "PSMain", "ps_5_0");
+                hudBytecode = Compile(shaderSource, "PSRestoreHud", "ps_5_0");
+                captureBytecode = Compile(shaderSource, "PSCaptureCamcorder", "ps_5_0");
+                assembleBytecode = Compile(shaderSource, "PSAssembleCamcorder", "ps_5_0");
+
+                if (presentHook == null)
+                    InstallHooks();
+
+                Volatile.Write(ref activeRenderer, this);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning($"Night Tape Studio could not start its D3D11 renderer. {ex.Message}");
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (HookGate)
+        {
+            lock (renderGate)
+            {
+                disposed = true;
+                if (activeRenderer == this)
+                    Volatile.Write(ref activeRenderer, null);
+                graphics?.Dispose();
+                graphics = null;
+                Release(ref unsupportedDevice);
+            }
+        }
+        // Keep the process-wide trampolines alive. Unity can still be in Present on
+        // its render thread when BepInEx unloads the plugin on the main thread.
+    }
+
+    private void InstallHooks()
+    {
+        nint hwnd = CreateWindowEx(0, "STATIC", "Night Tape probe", 0x80000000,
+            0, 0, 2, 2, 0, 0, 0, 0);
+        if (hwnd == 0)
+            throw new InvalidOperationException($"Could not create a hidden DXGI probe window ({Marshal.GetLastWin32Error()}).");
+
+        IDXGISwapChain* swap = null;
+        IDXGISwapChain1* swap1 = null;
+        try
+        {
+            var desc = new DXGI_SWAP_CHAIN_DESC
+            {
+                BufferDesc = new DXGI_MODE_DESC
+                {
+                    Width = 2,
+                    Height = 2,
+                    Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM
+                },
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
+                BufferUsage = DXGI.DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount = 1,
+                OutputWindow = (HWND)hwnd,
+                Windowed = true,
+                SwapEffect = DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_DISCARD
+            };
+
+            HRESULT status = CreateProbeSwapChain(D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_HARDWARE, &desc, &swap);
+            if (status.FAILED)
+            {
+                Release(ref swap);
+                status = CreateProbeSwapChain(D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP, &desc, &swap);
+            }
+            Check(status, "Creating the hidden D3D11 probe swap chain");
+
+            nint presentAddress = (nint)swap->lpVtbl[PresentSlot];
+            presentHook = INativeDetour.Create(presentAddress, PresentCallback);
+            presentHook.Apply();
+
+            Guid swap1Id = IID.IID_IDXGISwapChain1;
+            if (!swap->QueryInterface(&swap1Id, (void**)&swap1).FAILED)
+            {
+                nint present1Address = (nint)swap1->lpVtbl[Present1Slot];
+                if (present1Address != presentAddress)
+                {
+                    try
+                    {
+                        INativeDetour candidate = INativeDetour.Create(present1Address, Present1Callback);
+                        if (candidate.OriginalMethodPtr == presentHook.OriginalMethodPtr)
+                        {
+                            candidate.Dispose();
+                        }
+                        else
+                        {
+                            present1Hook = candidate;
+                            candidate.Apply();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        log.LogWarning($"DXGI Present1 is unavailable. The ordinary Present hook remains active. {ex.Message}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Release(ref swap1);
+            Release(ref swap);
+            DestroyWindow(hwnd);
+        }
+    }
+
+    private static HRESULT CreateProbeSwapChain(D3D_DRIVER_TYPE driver, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** swap)
+    {
+        return DirectX.D3D11CreateDeviceAndSwapChain(null, driver, default, 0, null, 0,
+            (uint)D3D11.D3D11_SDK_VERSION, desc, swap, null, null, null);
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int PresentCall(IDXGISwapChain* chain, uint interval, uint flags);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int Present1Call(IDXGISwapChain1* chain, uint interval, uint flags, DXGI_PRESENT_PARAMETERS* parameters);
+
+    private static int Present(IDXGISwapChain* chain, uint interval, uint flags)
+    {
+        var originalPresent = (delegate* unmanaged[Stdcall]<IDXGISwapChain*, uint, uint, int>)presentHook.TrampolinePtr;
+        if (insidePresent)
+            return originalPresent(chain, interval, flags);
+
+        insidePresent = true;
+        try
+        {
+            if ((flags & DXGI.DXGI_PRESENT_TEST) == 0)
+                Volatile.Read(ref activeRenderer)?.Render(chain);
+            return originalPresent(chain, interval, flags);
+        }
+        finally
+        {
+            insidePresent = false;
+        }
+    }
+
+    private static int Present1(IDXGISwapChain1* chain, uint interval, uint flags, DXGI_PRESENT_PARAMETERS* parameters)
+    {
+        var originalPresent1 = (delegate* unmanaged[Stdcall]<IDXGISwapChain1*, uint, uint, DXGI_PRESENT_PARAMETERS*, int>)present1Hook.TrampolinePtr;
+        if (insidePresent)
+            return originalPresent1(chain, interval, flags, parameters);
+
+        insidePresent = true;
+        try
+        {
+            if ((flags & DXGI.DXGI_PRESENT_TEST) == 0 &&
+                (parameters == null || (parameters->DirtyRectsCount == 0 && parameters->pScrollRect == null)))
+            {
+                Volatile.Read(ref activeRenderer)?.Render((IDXGISwapChain*)chain);
+            }
+            return originalPresent1(chain, interval, flags, parameters);
+        }
+        finally
+        {
+            insidePresent = false;
+        }
+    }
+
+    private void Render(IDXGISwapChain* chain)
+    {
+        lock (renderGate)
+        {
+            if (disposed || failed)
+                return;
+
+            try
+            {
+                TapeStackFrame settings = readSettings();
+                if (!settings.Enabled)
+                {
+                    graphics?.ForgetHistory();
+                    lastLoggedStack = 0;
+                    return;
+                }
+
+                DXGI_SWAP_CHAIN_DESC chainDesc;
+                if (chain->GetDesc(&chainDesc).FAILED || !IsUnityWindow(chainDesc.OutputWindow))
+                    return;
+
+                RenderBackbuffer(chain, settings);
+            }
+            catch (Exception ex)
+            {
+                failed = true;
+                graphics?.Dispose();
+                graphics = null;
+                log.LogWarning($"Night Tape Studio disabled its renderer after a D3D11 error. {ex.Message}");
+            }
+        }
+    }
+
+    private void RenderBackbuffer(IDXGISwapChain* chain, TapeStackFrame settings)
+    {
+        ID3D11Device* device = null;
+        ID3D11Texture2D* backbuffer = null;
+        ID3D11Texture2D* mask = null;
+        ID3D11RenderTargetView* target = null;
+        try
+        {
+            Guid deviceId = IID.IID_ID3D11Device;
+            if (chain->GetDevice(&deviceId, (void**)&device).FAILED || device == unsupportedDevice)
+                return;
+
+            Guid textureId = IID.IID_ID3D11Texture2D;
+            if (chain->GetBuffer(0, &textureId, (void**)&backbuffer).FAILED)
+                return;
+
+            D3D11_TEXTURE2D_DESC desc;
+            backbuffer->GetDesc(&desc);
+            if (desc.Width < 64 || desc.Height < 64)
+                return;
+            if (!IsSupportedBackbuffer(desc))
+            {
+                graphics?.ForgetHistory();
+                if (!warnedFormat)
+                {
+                    warnedFormat = true;
+                    log.LogWarning($"Night Tape Studio skipped unsupported D3D11 backbuffer {desc.Format}, {desc.SampleDesc.Count} samples.");
+                }
+                return;
+            }
+
+            if (graphics == null || graphics.Device != device)
+            {
+                graphics?.Dispose();
+                graphics = null;
+                Release(ref unsupportedDevice);
+                if (!DeviceResources.TryCreate(device, vertexBytecode, pixelBytecode, out graphics,
+                    hudBytecode, captureBytecode, assembleBytecode))
+                {
+                    device->AddRef();
+                    unsupportedDevice = device;
+                    log.LogWarning("Night Tape Studio needs a shader-model-5 D3D11 device with context-state support.");
+                    return;
+                }
+            }
+
+            DeviceResources current = graphics;
+            if (lastChain != (nint)chain)
+            {
+                lastChain = (nint)chain;
+                current.ForgetHistory();
+            }
+            current.Resize(desc);
+            if (device->CreateRenderTargetView((ID3D11Resource*)backbuffer, null, &target).FAILED)
+                return;
+
+            var layers = settings.Layers;
+            // Encode the ordered list of active effect IDs. A changed input stack
+            // invalidates the history of the effects using earlier layers as input.
+            int stack = 0;
+            foreach (TapeFrameSettings layer in layers)
+                stack = (stack << 3) | ((int)layer.Effect + 1);
+            bool hudExpected = false;
+            if (settings.ProtectHud && hudCapture != null)
+                mask = (ID3D11Texture2D*)hudCapture.AcquireTexture(out hudExpected);
+            if (!current.Draw(backbuffer, target, layers, stack, (float)clock.Elapsed.TotalSeconds,
+                mask, settings.ProtectHud ? settings.GearBounds : default, hudExpected,
+                settings.ProtectHud ? settings.WorldHudQuad : default))
+            {
+                if (!warnedHud)
+                {
+                    warnedHud = true;
+                    log.LogWarning($"Night Tape Studio left a frame unchanged to protect the HUD. {current.HudMaskFailure ?? "Waiting for the game's HUD texture."}");
+                }
+                return;
+            }
+            warnedHud = false;
+            if (!announcedHud && current.HasHudMask)
+            {
+                announcedHud = true;
+                log.LogInfo("Night Tape Studio is restoring the stock HUD after the effects.");
+            }
+            if (!announcedWorldHud && settings.ProtectHud && settings.WorldHudQuad.IsValid)
+            {
+                announcedWorldHud = true;
+                log.LogInfo("Night Tape Studio is restoring the meet-spot racer card after the effects.");
+            }
+            if (stack != lastLoggedStack)
+            {
+                lastLoggedStack = stack;
+                var names = Array.ConvertAll(layers, layer => layer.Effect.ToString());
+                log.LogInfo($"Night Tape Studio rendering {layers.Length} effect layer(s) in order: {string.Join(", ", names)}.");
+            }
+            if (!announced)
+            {
+                announced = true;
+                log.LogInfo($"Night Tape Studio rendered its first D3D11 frame at {desc.Width}x{desc.Height} ({desc.Format}).");
+            }
+        }
+        finally
+        {
+            // Neither the texture nor the RTV may outlive this Present. Unity is
+            // free to resize or recreate the swap chain at its next opportunity.
+            Release(ref target);
+            Release(ref mask);
+            Release(ref backbuffer);
+            Release(ref device);
+        }
+    }
+
+    private static bool IsSupportedBackbuffer(D3D11_TEXTURE2D_DESC desc)
+    {
+        if (desc.SampleDesc.Count != 1 || desc.MipLevels != 1 || desc.ArraySize != 1)
+            return false;
+
+        return desc.Format is DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM
+            or DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+            or DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM
+            or DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+            or DXGI_FORMAT.DXGI_FORMAT_B8G8R8X8_UNORM
+            or DXGI_FORMAT.DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+    }
+
+    private static bool IsUnityWindow(HWND window)
+    {
+        nint hwnd = window;
+        if (hwnd == 0)
+            return false;
+
+        GetWindowThreadProcessId(hwnd, out uint processId);
+        if (processId != (uint)Environment.ProcessId)
+            return false;
+
+        Span<char> name = stackalloc char[48];
+        fixed (char* buffer = name)
+        {
+            int length = GetClassName(hwnd, buffer, name.Length);
+            return length > 0 && name[..length].SequenceEqual("UnityWndClass");
+        }
+    }
+
+    private static byte[] Compile(byte[] source, string entry, string profile)
+    {
+        ID3DBlob* code = null;
+        ID3DBlob* errors = null;
+        byte[] entryBytes = Encoding.ASCII.GetBytes(entry + "\0");
+        byte[] profileBytes = Encoding.ASCII.GetBytes(profile + "\0");
+        try
+        {
+            fixed (byte* text = source)
+            fixed (byte* method = entryBytes)
+            fixed (byte* target = profileBytes)
+            {
+                HRESULT status = DirectX.D3DCompile(text, (nuint)source.Length, null, null, null,
+                    (sbyte*)method, (sbyte*)target, 1u << 15, 0, &code, &errors);
+                if (status.FAILED)
+                {
+                    string details = errors == null
+                        ? $"HRESULT 0x{status.Value:X8}"
+                        : (Marshal.PtrToStringAnsi((nint)errors->GetBufferPointer()) ?? "").Trim();
+                    throw new InvalidOperationException($"{entry} ({profile}) failed to compile. {details}");
+                }
+            }
+            return new ReadOnlySpan<byte>(code->GetBufferPointer(), checked((int)code->GetBufferSize())).ToArray();
+        }
+        finally
+        {
+            Release(ref errors);
+            Release(ref code);
+        }
+    }
+
+    private static void Check(HRESULT status, string operation)
+    {
+        if (status.FAILED)
+            throw new InvalidOperationException($"{operation} failed (0x{status.Value:X8}).");
+    }
+
+    private static void Release<T>(ref T* value) where T : unmanaged
+    {
+        if (value == null)
+            return;
+
+        ((IUnknown*)value)->Release();
+        value = null;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern nint CreateWindowEx(uint extendedStyle, string className, string windowName,
+        uint style, int x, int y, int width, int height, nint parent, nint menu, nint module, nint parameters);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", ExactSpelling = true)]
+    private static extern int GetClassName(nint window, char* name, int capacity);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    private sealed class DeviceResources : IDisposable
+    {
+        private ID3D11Device* device;
+        private ID3D11DeviceContext1* context;
+        private ID3DDeviceContextState* privateState;
+        private ID3D11VertexShader* vertexShader;
+        private ID3D11PixelShader* pixelShader;
+        private ID3D11PixelShader* hudShader;
+        private ID3D11PixelShader* captureShader;
+        private ID3D11PixelShader* assembleShader;
+        private ID3D11BlendState* hudBlend;
+        private ID3D11ShaderResourceView* hudMask;
+        private nint hudTexture;
+        private uint hudOutputWidth;
+        private uint hudOutputHeight;
+        private ID3D11SamplerState* sampler;
+        private ID3D11RasterizerState* rasterizer;
+        private ID3D11Buffer* constants;
+        private readonly FrameCopy transientInput = new();
+        private readonly FrameCopy originalInput = new();
+        private readonly FrameCopy cameraSignal = new();
+        private readonly FrameCopy[] fields = { new(), new() };
+        private readonly LayerHistory[] histories = new LayerHistory[Enum.GetValues<TapeEffect>().Length];
+        private D3D11_TEXTURE2D_DESC copyDescription;
+        private D3D11_TEXTURE2D_DESC cameraDescription;
+        private D3D11_TEXTURE2D_DESC fieldDescription;
+        private uint width;
+        private uint height;
+        private DXGI_FORMAT format;
+        private int currentStack;
+        private int nextField;
+        private bool haveField;
+        private float previousFrameSeconds = -1;
+
+        internal ID3D11Device* Device => device;
+        internal bool HasHudMask => hudMask != null;
+        internal string HudMaskFailure { get; private set; }
+
+        internal static bool TryCreate(ID3D11Device* device, byte[] vertex, byte[] pixel,
+            out DeviceResources resources, byte[] hud, byte[] capture, byte[] assemble)
+        {
+            resources = null;
+            ID3D11Device1* device1 = null;
+            ID3D11DeviceContext* immediate = null;
+            ID3D11DeviceContext1* context = null;
+            ID3DDeviceContextState* state = null;
+            try
+            {
+                D3D_FEATURE_LEVEL level = device->GetFeatureLevel();
+                if (level < D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_11_0)
+                    return false;
+                Guid device1Id = IID.IID_ID3D11Device1;
+                if (device->QueryInterface(&device1Id, (void**)&device1).FAILED)
+                    return false;
+
+                device->GetImmediateContext(&immediate);
+                Guid contextId = IID.IID_ID3D11DeviceContext1;
+                if (immediate == null || immediate->QueryInterface(&contextId, (void**)&context).FAILED)
+                    return false;
+
+                Guid emulated = IID.IID_ID3D11Device;
+                uint flags = device->GetCreationFlags() & (uint)D3D11_CREATE_DEVICE_FLAG.D3D11_CREATE_DEVICE_SINGLETHREADED;
+                if (device1->CreateDeviceContextState(flags, &level, 1, (uint)D3D11.D3D11_SDK_VERSION,
+                    &emulated, null, &state).FAILED)
+                {
+                    return false;
+                }
+
+                var created = new DeviceResources();
+                device->AddRef();
+                created.device = device;
+                created.context = context;
+                created.privateState = state;
+                context = null;
+                state = null;
+                try
+                {
+                    created.CreatePipeline(vertex, pixel, hud, capture, assemble);
+                    resources = created;
+                    return true;
+                }
+                catch
+                {
+                    created.Dispose();
+                    throw;
+                }
+            }
+            finally
+            {
+                Release(ref state);
+                Release(ref context);
+                Release(ref immediate);
+                Release(ref device1);
+            }
+        }
+
+        private void CreatePipeline(byte[] vertex, byte[] pixel, byte[] hud, byte[] capture, byte[] assemble)
+        {
+            fixed (byte* data = vertex)
+            fixed (ID3D11VertexShader** output = &vertexShader)
+                Check(device->CreateVertexShader(data, (nuint)vertex.Length, null, output), "Creating the tape vertex shader");
+
+            fixed (byte* data = pixel)
+            fixed (ID3D11PixelShader** output = &pixelShader)
+                Check(device->CreatePixelShader(data, (nuint)pixel.Length, null, output), "Creating the tape pixel shader");
+
+            fixed (byte* data = hud)
+            fixed (ID3D11PixelShader** output = &hudShader)
+                Check(device->CreatePixelShader(data, (nuint)hud.Length, null, output), "Creating the HUD restoration shader");
+
+            fixed (byte* data = capture)
+            fixed (ID3D11PixelShader** output = &captureShader)
+                Check(device->CreatePixelShader(data, (nuint)capture.Length, null, output), "Creating the SD capture shader");
+
+            fixed (byte* data = assemble)
+            fixed (ID3D11PixelShader** output = &assembleShader)
+                Check(device->CreatePixelShader(data, (nuint)assemble.Length, null, output), "Creating the field assembly shader");
+
+            var blend = new D3D11_BLEND_DESC();
+            blend.RenderTarget[0] = new()
+            {
+                BlendEnable = true,
+                SrcBlend = D3D11_BLEND.D3D11_BLEND_SRC_ALPHA,
+                DestBlend = D3D11_BLEND.D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOp = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha = D3D11_BLEND.D3D11_BLEND_ZERO,
+                DestBlendAlpha = D3D11_BLEND.D3D11_BLEND_ONE,
+                BlendOpAlpha = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask = (byte)D3D11_COLOR_WRITE_ENABLE.D3D11_COLOR_WRITE_ENABLE_ALL
+            };
+            fixed (ID3D11BlendState** output = &hudBlend)
+                Check(device->CreateBlendState(&blend, output), "Creating the HUD restoration blend state");
+
+            var samplerDesc = new D3D11_SAMPLER_DESC
+            {
+                Filter = D3D11_FILTER.D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressV = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressW = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                MaxAnisotropy = 1,
+                ComparisonFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_NEVER,
+                MaxLOD = float.MaxValue
+            };
+            fixed (ID3D11SamplerState** output = &sampler)
+                Check(device->CreateSamplerState(&samplerDesc, output), "Creating the tape sampler");
+
+            var rasterizerDesc = new D3D11_RASTERIZER_DESC
+            {
+                FillMode = D3D11_FILL_MODE.D3D11_FILL_SOLID,
+                CullMode = D3D11_CULL_MODE.D3D11_CULL_NONE,
+                DepthClipEnable = true
+            };
+            fixed (ID3D11RasterizerState** output = &rasterizer)
+                Check(device->CreateRasterizerState(&rasterizerDesc, output), "Creating the tape rasterizer");
+
+            var constantDesc = new D3D11_BUFFER_DESC
+            {
+                ByteWidth = TapeFrameSettings.ConstantCount * sizeof(float),
+                Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER
+            };
+            fixed (ID3D11Buffer** output = &constants)
+                Check(device->CreateBuffer(&constantDesc, null, output), "Creating the tape constants buffer");
+        }
+
+        internal void Resize(D3D11_TEXTURE2D_DESC target)
+        {
+            if (width == target.Width && height == target.Height && format == target.Format)
+                return;
+
+            DisposeFrameCopies();
+
+            copyDescription = new D3D11_TEXTURE2D_DESC
+            {
+                Width = target.Width,
+                Height = target.Height,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = target.Format,
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
+                Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE
+            };
+            width = target.Width;
+            height = target.Height;
+            format = target.Format;
+            cameraDescription = copyDescription;
+            cameraDescription.Height = Math.Min(height, 480);
+            cameraDescription.Width = Math.Max(1, (width * cameraDescription.Height + height / 2) / height);
+            cameraDescription.Format = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+            cameraDescription.BindFlags |= (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET;
+            fieldDescription = cameraDescription;
+            fieldDescription.Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
+        }
+
+        internal void ForgetHistory()
+        {
+            if (currentStack == 0)
+                return;
+
+            foreach (LayerHistory history in histories)
+                history?.Reset();
+            haveField = false;
+            previousFrameSeconds = -1;
+            currentStack = 0;
+        }
+
+        internal bool Draw(ID3D11Texture2D* backbuffer, ID3D11RenderTargetView* target,
+            ReadOnlySpan<TapeFrameSettings> layers, int stack, float elapsed,
+            ID3D11Texture2D* mask = null, TapePanelBounds gear = default, bool hudExpected = false,
+            TapeHudQuad worldHud = default)
+        {
+            UpdateHudView(mask);
+            if (hudExpected && hudMask == null)
+            {
+                ForgetHistory();
+                return false;
+            }
+
+            if (currentStack != stack)
+            {
+                ForgetHistory();
+                currentStack = stack;
+            }
+
+            ID3DDeviceContextState* gameState = null;
+            context->SwapDeviceContextState(privateState, &gameState);
+            try
+            {
+                bool restoreHud = hudMask != null || worldHud.IsValid || (gear.Right > gear.Left && gear.Bottom > gear.Top);
+                if (restoreHud)
+                {
+                    originalInput.EnsureCreated(device, copyDescription);
+                    context->CopyResource((ID3D11Resource*)originalInput.Texture, (ID3D11Resource*)backbuffer);
+                }
+
+                var viewport = new D3D11_VIEWPORT { Width = width, Height = height, MaxDepth = 1f };
+                float frameTime = previousFrameSeconds >= 0 ? elapsed - previousFrameSeconds : 1;
+                previousFrameSeconds = elapsed;
+                ID3D11Buffer* buffer = constants;
+                ID3D11SamplerState* linearClamp = sampler;
+                context->RSSetState(rasterizer);
+                context->RSSetViewports(1, &viewport);
+                context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                context->VSSetShader(vertexShader, null, 0);
+                context->PSSetSamplers(0, 1, &linearClamp);
+                context->PSSetConstantBuffers(0, 1, &buffer);
+
+                Span<float> shaderSettings = stackalloc float[TapeFrameSettings.ConstantCount];
+                const uint inputs = 6;
+                ID3D11ShaderResourceView** views = stackalloc ID3D11ShaderResourceView*[(int)inputs];
+                for (int i = 0; i < inputs; i++) views[i] = null;
+                foreach (TapeFrameSettings layer in layers)
+                {
+                    GetLayerInputs(layer.Effect, out FrameCopy current, out FrameCopy previous);
+                    context->CopyResource((ID3D11Resource*)current.Texture, (ID3D11Resource*)backbuffer);
+
+                    layer.WriteShaderConstants(elapsed, (int)width, (int)height, shaderSettings);
+                    shaderSettings[3] = frameTime;
+                    fixed (float* data = shaderSettings)
+                        context->UpdateSubresource((ID3D11Resource*)constants, 0, null, data, 0, 0);
+
+                    views[0] = current.View;
+                    views[1] = previous.View;
+                    if (layer.Effect == TapeEffect.Camcorder)
+                    {
+                        CaptureCamcorder(views);
+                        context->RSSetViewports(1, &viewport);
+                    }
+                    context->PSSetShader(pixelShader, null, 0);
+                    context->PSSetShaderResources(0, inputs, views);
+                    context->OMSetRenderTargets(1, &target, null);
+                    context->Draw(3, 0);
+
+                    // Both resources can be used for copies in the next layer.
+                    context->OMSetRenderTargets(0, null, null);
+                    for (int i = 0; i < inputs; i++) views[i] = null;
+                    context->PSSetShaderResources(0, inputs, views);
+                }
+                if (restoreHud)
+                    RestoreHud(target, shaderSettings, gear, worldHud);
+            }
+            finally
+            {
+                // Clear only the private pipeline. Otherwise its saved state can
+                // keep the RTV alive across Unity's next ResizeBuffers call.
+                context->ClearState();
+                context->SwapDeviceContextState(gameState, null);
+                Release(ref gameState);
+            }
+            return true;
+        }
+
+        private void CaptureCamcorder(ID3D11ShaderResourceView** views)
+        {
+            cameraSignal.EnsureCreated(device, cameraDescription);
+            FrameCopy currentField = fields[nextField];
+            currentField.EnsureCreated(device, fieldDescription);
+            FrameCopy previousField = haveField ? fields[1 - nextField] : null;
+            var viewport = new D3D11_VIEWPORT
+            {
+                Width = cameraDescription.Width, Height = cameraDescription.Height, MaxDepth = 1f
+            };
+            context->RSSetViewports(1, &viewport);
+            context->PSSetShader(captureShader, null, 0);
+            context->PSSetShaderResources(0, 1, views);
+            var target = cameraSignal.Target;
+            context->OMSetRenderTargets(1, &target, null);
+            context->Draw(3, 0);
+            context->OMSetRenderTargets(0, null, null);
+
+            context->PSSetShader(assembleShader, null, 0);
+            views[3] = cameraSignal.View;
+            views[5] = previousField == null ? null : previousField.View;
+            context->PSSetShaderResources(3, 3, &views[3]);
+            target = currentField.Target;
+            context->OMSetRenderTargets(1, &target, null);
+            context->Draw(3, 0);
+            context->OMSetRenderTargets(0, null, null);
+
+            views[4] = currentField.View;
+            haveField = true;
+            nextField = 1 - nextField;
+        }
+
+        private void UpdateHudView(ID3D11Texture2D* mask)
+        {
+            if ((nint)mask == hudTexture && hudOutputWidth == width && hudOutputHeight == height)
+                return;
+
+            Release(ref hudMask);
+            hudTexture = (nint)mask;
+            hudOutputWidth = width;
+            hudOutputHeight = height;
+            HudMaskFailure = null;
+            if (mask == null)
+                return;
+
+            D3D11_TEXTURE2D_DESC resource;
+            mask->GetDesc(&resource);
+            if (resource.Width != width || resource.Height != height || resource.SampleDesc.Count != 1 || resource.ArraySize != 1)
+            {
+                HudMaskFailure = $"HUD texture {resource.Width}x{resource.Height} does not match output {width}x{height}.";
+                return;
+            }
+
+            // Unity can allocate a format family shared by linear and sRGB views.
+            // D3D11 cannot infer a shader view for a typeless resource.
+            var view = new D3D11_SHADER_RESOURCE_VIEW_DESC
+            {
+                Format = resource.Format switch
+                {
+                    DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+                    DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    _ => resource.Format,
+                },
+                ViewDimension = D3D_SRV_DIMENSION.D3D_SRV_DIMENSION_TEXTURE2D
+            };
+            view.Texture2D.MipLevels = 1;
+            fixed (ID3D11ShaderResourceView** output = &hudMask)
+            {
+                HRESULT result = device->CreateShaderResourceView((ID3D11Resource*)mask, &view, output);
+                if (result.FAILED)
+                    HudMaskFailure = $"HUD texture view creation failed for {resource.Format} (0x{(uint)result.Value:X8}).";
+            }
+        }
+
+        private void RestoreHud(ID3D11RenderTargetView* target, Span<float> shaderSettings, TapePanelBounds gear,
+            TapeHudQuad worldHud)
+        {
+            shaderSettings.Clear();
+            shaderSettings[0] = width;
+            shaderSettings[1] = height;
+            shaderSettings[3] = hudMask == null ? 0 : 1;
+            shaderSettings[24] = gear.Left;
+            shaderSettings[25] = gear.Top;
+            shaderSettings[26] = gear.Right;
+            shaderSettings[27] = gear.Bottom;
+            if (worldHud.IsValid)
+            {
+                shaderSettings[31] = 1;
+                shaderSettings[32] = worldHud.BottomLeft.X;
+                shaderSettings[33] = worldHud.BottomLeft.Y;
+                shaderSettings[34] = worldHud.TopLeft.X;
+                shaderSettings[35] = worldHud.TopLeft.Y;
+                shaderSettings[36] = worldHud.TopRight.X;
+                shaderSettings[37] = worldHud.TopRight.Y;
+                shaderSettings[38] = worldHud.BottomRight.X;
+                shaderSettings[39] = worldHud.BottomRight.Y;
+            }
+            fixed (float* data = shaderSettings)
+                context->UpdateSubresource((ID3D11Resource*)constants, 0, null, data, 0, 0);
+
+            ID3D11ShaderResourceView** views = stackalloc ID3D11ShaderResourceView*[3];
+            views[0] = originalInput.View;
+            views[1] = null;
+            views[2] = hudMask;
+            context->PSSetShaderResources(0, 3, views);
+            context->PSSetShader(hudShader, null, 0);
+            context->OMSetRenderTargets(1, &target, null);
+            context->OMSetBlendState(hudBlend, null, uint.MaxValue);
+            context->Draw(3, 0);
+        }
+
+        private void GetLayerInputs(TapeEffect effect, out FrameCopy current, out FrameCopy previous)
+        {
+            if (effect is TapeEffect.NightTrip or TapeEffect.Detail or TapeEffect.Camcorder)
+            {
+                transientInput.EnsureCreated(device, copyDescription);
+                current = previous = transientInput;
+                return;
+            }
+
+            var history = histories[(int)effect] ??= new LayerHistory();
+            history.Capture(device, copyDescription, out current, out previous);
+        }
+
+        private void DisposeFrameCopies()
+        {
+            transientInput.Dispose();
+            originalInput.Dispose();
+            cameraSignal.Dispose();
+            foreach (FrameCopy field in fields) field.Dispose();
+            nextField = 0;
+            haveField = false;
+            previousFrameSeconds = -1;
+            Release(ref hudMask);
+            hudTexture = 0;
+            foreach (LayerHistory history in histories)
+                history?.Dispose();
+            currentStack = 0;
+        }
+
+        public void Dispose()
+        {
+            DisposeFrameCopies();
+            Release(ref constants);
+            Release(ref rasterizer);
+            Release(ref sampler);
+            Release(ref hudBlend);
+            Release(ref hudShader);
+            Release(ref assembleShader);
+            Release(ref captureShader);
+            Release(ref pixelShader);
+            Release(ref vertexShader);
+            Release(ref privateState);
+            Release(ref context);
+            Release(ref device);
+        }
+
+        private sealed class LayerHistory : IDisposable
+        {
+            private readonly FrameCopy[] inputs = { new(), new() };
+            private int nextInput;
+            private bool haveHistory;
+
+            internal void Capture(ID3D11Device* device, D3D11_TEXTURE2D_DESC description,
+                out FrameCopy current, out FrameCopy previous)
+            {
+                current = inputs[nextInput];
+                current.EnsureCreated(device, description);
+                previous = haveHistory ? inputs[1 - nextInput] : current;
+                haveHistory = true;
+                nextInput = 1 - nextInput;
+            }
+
+            internal void Reset()
+            {
+                nextInput = 0;
+                haveHistory = false;
+            }
+
+            public void Dispose()
+            {
+                foreach (FrameCopy input in inputs)
+                    input.Dispose();
+                Reset();
+            }
+        }
+
+        private sealed class FrameCopy : IDisposable
+        {
+            internal ID3D11Texture2D* Texture;
+            internal ID3D11ShaderResourceView* View;
+            internal ID3D11RenderTargetView* Target;
+
+            internal void EnsureCreated(ID3D11Device* device, D3D11_TEXTURE2D_DESC desc)
+            {
+                if (Texture != null)
+                    return;
+
+                fixed (ID3D11Texture2D** output = &Texture)
+                    Check(device->CreateTexture2D(&desc, null, output), "Creating the tape frame texture");
+                fixed (ID3D11ShaderResourceView** output = &View)
+                    Check(device->CreateShaderResourceView((ID3D11Resource*)Texture, null, output), "Creating the tape frame view");
+                if ((desc.BindFlags & (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET) != 0)
+                    fixed (ID3D11RenderTargetView** output = &Target)
+                        Check(device->CreateRenderTargetView((ID3D11Resource*)Texture, null, output), "Creating the tape frame target");
+            }
+
+            public void Dispose()
+            {
+                Release(ref Target);
+                Release(ref View);
+                Release(ref Texture);
+            }
+        }
+    }
+}
