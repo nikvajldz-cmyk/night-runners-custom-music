@@ -10,6 +10,7 @@ internal static class DriveCamera
     private const float MaxOffset = 25f;
     private const float MaxVerticalFov = 110f;
     private static float cockpitOffset;
+    private static float fixedCockpitFov;
     private static float chaseOffset;
 
     internal static void Install(Harmony harmony, ManualLogSource log)
@@ -27,6 +28,7 @@ internal static class DriveCamera
     internal static void Apply(DriveViewOptions options)
     {
         cockpitOffset = ClampOffset(options.CockpitFov);
+        fixedCockpitFov = options.FixedCockpitFov;
         chaseOffset = ClampOffset(options.ChaseFov);
     }
 
@@ -61,7 +63,7 @@ internal static class DriveCamera
     private static void AdjustFovRange(DrivingCamera __instance, out FovRange __state)
     {
         __state = default;
-        if (cockpitOffset == 0f && chaseOffset == 0f || !IsPlayerView(__instance) ||
+        if ((cockpitOffset == 0f && fixedCockpitFov == 0f && chaseOffset == 0f) || !IsPlayerView(__instance) ||
             __instance.IsLookingBack || __instance.pointOfInterestFieldOfViewEnabled_)
             return;
 
@@ -73,6 +75,16 @@ internal static class DriveCamera
                 offset = cockpitOffset;
                 minimum = __instance.cockpitFovMin_;
                 maximum = __instance.cockpitFovMax_;
+                if (fixedCockpitFov > 0f)
+                {
+                    // The native cockpit path scales its upper endpoint by the game's FOV setting.
+                    // Equalize the effective endpoints and let the original method smooth the lens.
+                    float multiplier = __instance.FovLevel();
+                    if (!float.IsFinite(multiplier) || multiplier is < .8f or > 1f) return;
+                    __state = new FovRange(true, mode, minimum, maximum);
+                    SetFovRange(__instance, mode, fixedCockpitFov, fixedCockpitFov / multiplier);
+                    return;
+                }
                 break;
             case (DrivingCameraMode)DrivingCameraMode.Chase:
                 offset = chaseOffset;

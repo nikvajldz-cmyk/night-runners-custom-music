@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>NR.GameLogicOptimizer</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>none</DebugType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -11,7 +11,7 @@
   </PropertyGroup>
   <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(GameDir)' == '' Or !Exists('$(Interop)\Assembly-CSharp.dll')"
-           Text="Pass -p:GameDir=... for NIGHT-RUNNERS 3.3.8 with BepInEx IL2CPP interop assemblies." />
+           Text="Pass -p:GameDir=... for NIGHT-RUNNERS with BepInEx IL2CPP interop assemblies." />
   </Target>
   <ItemGroup>
     <Reference Include="$(Core)\0Harmony.dll" Private="false" />

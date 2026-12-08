@@ -1,8 +1,8 @@
 # Night Tape Camcorder 1.0.0
 
-Пресет видеокамеры для **NIGHT-RUNNERS Private Alpha 3.3.8** на Windows x64. Он добавляет мягкость SD-видео, небольшие ореолы вокруг ярких огней и слабый след соседнего поля в движении. Пропорции кадра сохраняются. Проверено в **ReShade 6.8.0** на Direct3D 11.
+Пресет видеокамеры для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Он добавляет мягкость SD-видео, небольшие ореолы вокруг ярких огней и слабый след соседнего поля в движении. Пропорции кадра сохраняются.
 
-[Скачать ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/night-tape-camcorder-v1.0.0/NIGHT-RUNNERS-3.3.8-Night-Tape-Camcorder-1.0.0.zip)
+[Скачать общий ZIP Night Tape 1.2.0](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Night-Tape-1.2.0.zip)
 
 ## Установка
 

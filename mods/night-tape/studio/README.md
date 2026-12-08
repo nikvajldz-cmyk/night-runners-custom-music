@@ -1,8 +1,8 @@
 # Night Tape 1.1.0 · Studio
 
-Для **NIGHT-RUNNERS Private Alpha 3.3.8** на Windows x64. В одном ZIP классические пресеты Night Tape и Studio с ручной настройкой прямо в игре.
+Для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Studio входит в общий ZIP Night Tape 1.2.0 и даёт ручную настройку прямо в игре.
 
-[Скачать ZIP 1.1.0](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/night-tape-v1.1.0/NIGHT-RUNNERS-3.3.8-Night-Tape-1.1.0.zip) · [Скачать отдельный Night Tape 1.0.0](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/night-tape-v1.0.0)
+[Скачать Night Tape 1.2.0](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Night-Tape-1.2.0.zip)
 
 ## Установка
 
@@ -15,4 +15,4 @@
 
 `04-My-Tape` предназначен для своей настройки, `00-Original` выключает эффект. Классические пресеты лежат в папке `NightTape`. **F8** листает пресеты в текущей папке, если назначена на **Next preset key**.
 
-Запуск шейдера и открытие панели по Delete проверены на Direct3D 11 с ReShade 6.8.0. В архиве есть [текстовая инструкция](README-NIGHT-TAPE-STUDIO-RU.txt). [Исходник Studio](reshade-shaders/Shaders/NightTapeStudio.fx) · [Авторы](../../../CREDITS.md)
+[Исходник Studio](reshade-shaders/Shaders/NightTapeStudio.fx) · [Авторы](../../../CREDITS.md)

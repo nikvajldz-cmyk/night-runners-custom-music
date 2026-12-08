@@ -1,60 +1,41 @@
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
-using PlanetJem.GameCamera;
+using PlanetJem.Rendering;
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering;
 
 namespace NR.NativeHud;
 
 internal static class NativeUiCamera
 {
-    internal static void Install(Harmony harmony, ManualLogSource log)
+    private static ConfigEntry<int> hudPercent;
+    private static ConfigEntry<bool> lowResolution;
+
+    internal static bool Install(Harmony harmony, ManualLogSource log, ConfigEntry<int> percent, ConfigEntry<bool> readability)
     {
-        var initialize = AccessTools.DeclaredMethod(typeof(UniversalRenderPipeline),
-            nameof(UniversalRenderPipeline.InitializeStackedCameraData),
-            new[] { typeof(Camera), typeof(UniversalAdditionalCameraData), typeof(UniversalCameraData) });
-        if (initialize == null)
+        var prepare = AccessTools.DeclaredMethod(typeof(ScreenUiFeature), nameof(ScreenUiFeature.Prepare),
+            new[] { typeof(Camera), typeof(Camera), typeof(VolumeStack), typeof(Vector2Int) });
+        if (prepare == null)
         {
-            log.LogWarning("The 3.3.8 camera initialization method was not found.");
-            return;
+            log.LogWarning("The 3.3.12 screen UI render pass was not found.");
+            return false;
         }
 
-        harmony.Patch(initialize,
-            prefix: new HarmonyMethod(typeof(NativeUiCamera), nameof(SetNativeUiScale)),
-            finalizer: new HarmonyMethod(typeof(NativeUiCamera), nameof(RestoreWorldScale)));
-        log.LogInfo("Native HUD render scale is ready for the stock UI camera.");
+        hudPercent = percent;
+        lowResolution = readability;
+        harmony.Patch(prepare, prefix: new HarmonyMethod(typeof(NativeUiCamera), nameof(SetNativeUiScale)));
+        log.LogInfo($"Independent HUD resolution is ready at {hudPercent.Value}%.");
+        return true;
     }
 
-    private static void SetNativeUiScale(Camera __0, out UiScaleOverride __state)
+    private static void SetNativeUiScale(ref Vector2Int __3)
     {
-        __state = default;
-        if (__0 is null) return;
+        if (__3.x <= 0 || __3.y <= 0) return;
+        float scale = HudResolution.Scale(hudPercent.Value, __3.x, __3.y, lowResolution.Value);
+        if (scale == 1f) return;
 
-        var uiCamera = CameraSystem.UICamera;
-        if (uiCamera is null || uiCamera.Pointer != __0.Pointer) return;
-
-        var system = CameraSystem.instance_;
-        if (system is null) return;
-        var uiTarget = system.uiTexture_;
-        var target = uiCamera.targetTexture;
-        if (uiTarget == null || target is null || target.Pointer != uiTarget.Pointer) return;
-
-        var asset = UniversalRenderPipeline.asset;
-        if (asset == null) return;
-        float worldScale = asset.m_RenderScale;
-        if (worldScale == 1f) return;
-
-        // Initialization snapshots renderScale and the matching upscaling state for this camera.
-        // Let URP use that snapshot without keeping the shared asset changed during rendering.
-        __state = new UiScaleOverride(asset, worldScale);
-        asset.m_RenderScale = 1f;
+        // The compositor keeps the original output size. Only the separate UI pass receives this size.
+        __3 = new Vector2Int(Mathf.FloorToInt(__3.x * scale), Mathf.FloorToInt(__3.y * scale));
     }
-
-    private static void RestoreWorldScale(UiScaleOverride __state)
-    {
-        if (__state.Asset is not null)
-            __state.Asset.m_RenderScale = __state.WorldScale;
-    }
-
-    private readonly record struct UiScaleOverride(UniversalRenderPipelineAsset Asset, float WorldScale);
 }

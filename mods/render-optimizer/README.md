@@ -1,15 +1,15 @@
 # Render Optimizer
 
-Плагин для **NIGHT-RUNNERS PRIVATE ALPHA 3.3.8**, Windows x64, проверен на DirectX 11.
+Плагин для **NIGHT-RUNNERS PRIVATE ALPHA 3.3.12** на Windows x64.
 
 | Профиль | Для чего | Архив |
 | --- | --- | --- |
-| Quality 1.3.0 | Штатная графика и ускорение сложной сборки машин | [Скачать Quality](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.3.0-Quality.zip) |
-| MaximumFps 1.2.0 | Меньше нагрузки от света, теней, трафика и отражений на слабых ПК | [Скачать MaximumFps](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/render-optimizer-v1.3.0/NIGHT-RUNNERS-3.3.8-Render-Optimizer-1.2.0-Maximum-FPS.zip) |
+| Quality 1.4.0 | Штатная графика и ускорение сложной сборки машин | [Скачать Quality](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Render-Optimizer-1.4.0-Quality.zip) |
+| MaximumFps 1.4.0 | Меньше нагрузки от света, теней, трафика и отражений на слабых ПК | [Скачать MaximumFps](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Render-Optimizer-1.4.0-MaximumFps.zip) |
 
 ## Установка
 
-1. Закройте игру. Требуется BepInEx 6 IL2CPP x64 с interop-сборками для 3.3.8.
+1. Закройте игру. Требуется BepInEx 6 IL2CPP x64 с interop-сборками для 3.3.12.
 2. Распакуйте выбранный архив рядом с `NIGHT-RUNNERS PRIVATE ALPHA.exe`. Оставьте одну копию `NR.RenderOptimizer.dll` в `BepInEx/plugins`.
 3. Запустите игру. Строка `Graphics profile` в `BepInEx/LogOutput.log` показывает выбранный профиль.
 
@@ -23,7 +23,7 @@
 
 ## MaximumFps
 
-Доступен также через `Profile = MaximumFps` в 1.3.0. Для трафика раньше включаются упрощённые модели, урезаются дальность и количество дорогих источников света, оптимизируются зеркала и отражения. При остановке в свободной езде отражение на кузове обновляется реже, когда камера и машина стоят на месте. Видеовставки, выезд и смена сцен идут штатным путём.
+Выбирается отдельным архивом или через `Profile = MaximumFps` в конфигурации. Для трафика раньше включаются упрощённые модели, урезаются дальность и количество дорогих источников света, оптимизируются зеркала и отражения. При остановке в свободной езде отражение на кузове обновляется реже, когда камера и машина стоят на месте. Видеовставки, выезд и смена сцен идут штатным путём.
 
 ## Сборка и авторство
 

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>NR.AnySpec</AssemblyName>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <Core>$(GameDir)\BepInEx\core</Core>
     <Interop>$(GameDir)\BepInEx\interop</Interop>

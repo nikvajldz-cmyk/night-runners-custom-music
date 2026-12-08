@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>NR.DriveView</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.1.1</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>none</DebugType>
     <Core>$(GameDir)\BepInEx\core</Core>
@@ -10,7 +10,7 @@
   </PropertyGroup>
   <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(Interop)\Assembly-CSharp.dll')"
-           Text="Pass -p:GameDir=... with the NIGHT-RUNNERS 3.3.8 BepInEx IL2CPP interop directory in place." />
+           Text="Pass -p:GameDir=... with the NIGHT-RUNNERS 3.3.12 BepInEx IL2CPP interop directory in place." />
   </Target>
   <ItemGroup>
     <Reference Include="$(Core)\0Harmony.dll" Private="false" />

@@ -16,7 +16,8 @@ namespace NR.GameLogicOptimizer;
 internal static class MeshCombinePatches
 {
     private const int MinMaterialGroups = 24;
-    private const uint AppendMethodToken = 0x0600021E;
+    private const uint AppendMethodToken338 = 0x0600021E;
+    private const uint AppendMethodToken3312 = 0x06000227;
 
     [ThreadStatic]
     private static BuildScope activeBuild_;
@@ -34,8 +35,10 @@ internal static class MeshCombinePatches
             throw new PlatformNotSupportedException("The mesh fast path requires Windows x64.");
 
         var wrapper = typeof(CarMeshCombine).GetMethod(nameof(CarMeshCombine.AppendCombinersForMaterial),
-            BindingFlags.Public | BindingFlags.Static);
-        if (wrapper == null || Harmony.GetPatchInfo(wrapper) != null)
+            BindingFlags.Public | BindingFlags.Static, binder: null,
+            types: new[] { typeof(Il2CppSystem.Collections.Generic.List<CombineInstance>), typeof(MeshFilter),
+                typeof(Material), typeof(Matrix4x4) }, modifiers: null);
+        if (wrapper == null || wrapper.ReturnType != typeof(void) || Harmony.GetPatchInfo(wrapper) != null)
             throw new InvalidOperationException("The game's mesh append method is absent or already patched.");
 
         RuntimeHelpers.RunClassConstructor(typeof(CarMeshCombine).TypeHandle);
@@ -44,8 +47,9 @@ internal static class MeshCombinePatches
             throw new InvalidOperationException("The native mesh append method could not be resolved.");
 
         var body = UnityVersionHandler.Wrap((Il2CppMethodInfo*)info);
-        if (body.MethodPointer == IntPtr.Zero || body.ParametersCount != 4 || body.Token != AppendMethodToken)
-            throw new InvalidOperationException("The NIGHT-RUNNERS 3.3.8 mesh append signature could not be verified.");
+        if (body.MethodPointer == IntPtr.Zero || body.ParametersCount != 4 ||
+            body.Token is not (AppendMethodToken338 or AppendMethodToken3312))
+            throw new InvalidOperationException($"The NIGHT-RUNNERS mesh append signature could not be verified (token 0x{body.Token:X8}).");
 
         var detour = Il2CppInteropRuntime.Instance.DetourProvider.Create(body.MethodPointer, DispatchDelegate);
         try

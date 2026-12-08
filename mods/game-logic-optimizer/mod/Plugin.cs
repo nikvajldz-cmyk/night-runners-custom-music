@@ -6,7 +6,7 @@ using HarmonyLib;
 
 namespace NR.GameLogicOptimizer;
 
-[BepInPlugin(Id, "NR Game Logic Optimizer", "1.0.0")]
+[BepInPlugin(Id, "NR Game Logic Optimizer", "1.1.0")]
 public sealed class Plugin : BasePlugin
 {
     private const string Id = "nr.gamelogicoptimizer";

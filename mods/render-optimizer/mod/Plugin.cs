@@ -8,7 +8,7 @@ using NR.GameLogicOptimizer;
 
 namespace NR.RenderOptimizer;
 
-[BepInPlugin(Id, "NR Render Optimizer", "1.3.0")]
+[BepInPlugin(Id, "NR Render Optimizer", "1.4.0")]
 [BepInDependency(LegacyLogicPluginId, BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BasePlugin
 {

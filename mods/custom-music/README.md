@@ -1,12 +1,12 @@
-# Custom Music 1.3.3
+# Custom Music 1.3.4
 
-Бесплатный неофициальный мод для **NIGHT-RUNNERS Private Alpha 3.3.8** на Windows x64. Он добавляет MP3, OGG и WAV во встроенный плеер и позволяет выбрать музыку отдельно для гаража, поездок, сходок и гонок.
+Бесплатный неофициальный мод для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Он добавляет MP3, OGG и WAV во встроенный плеер и позволяет выбрать музыку отдельно для гаража, поездок, сходок и гонок.
 
-[Скачать плагин 1.3.3](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/custom-music-v1.3.3)
+[Скачать плагин 1.3.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Custom-Music-1.3.4-Plugin.zip)
 
 ## Установка
 
-1. Закрой игру. Установи совместимый **BepInEx 6 IL2CPP x64 с готовыми interop-обёртками для 3.3.8**. Загрузчик устанавливается отдельно. [Релизы проекта](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases)
+1. Закрой игру. Установи совместимый **BepInEx 6 IL2CPP x64 с готовыми interop-обёртками для 3.3.12**. Загрузчик устанавливается отдельно. [Релизы проекта](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases)
 2. Распакуй ZIP плагина рядом с `NIGHT-RUNNERS PRIVATE ALPHA.exe`, чтобы библиотека оказалась по пути `BepInEx/plugins/NR.CustomMusic/NR.CustomMusic.dll`. При обновлении можешь сохранить свой `BepInEx/config/nr.custommusic.cfg`.
 3. Добавь музыку в `CustomMusic` рядом с EXE. Мод создаст эту папку и подпапки плейлистов при первом запуске. После добавления файлов перезапусти игру.
 
@@ -44,7 +44,7 @@
 
 ## Сборка
 
-Нужен .NET SDK 6 или новее и собственная копия 3.3.8 с совместимым BepInEx и папкой `BepInEx/interop`. Скопируй `GameDir.props.example` в `GameDir.props` и укажи папку игры. Выполни эту команду в папке мода для сборки без копирования DLL в игру.
+Нужен .NET SDK 6 или новее и собственная копия 3.3.12 с совместимым BepInEx и папкой `BepInEx/interop`. Скопируй `GameDir.props.example` в `GameDir.props` и укажи папку игры. Выполни эту команду в папке мода для сборки без копирования DLL в игру.
 
 ```powershell
 dotnet build NR.CustomMusic.csproj -c Release -p:SkipCopy=true

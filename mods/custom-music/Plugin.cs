@@ -14,7 +14,7 @@ public sealed class Plugin : BasePlugin
 {
     public const string Guid = "nr.custommusic";
     public const string Name = "Custom Music";
-    public const string Version = "1.3.3";
+    public const string Version = "1.3.4";
 
     internal static ManualLogSource Logger;
 

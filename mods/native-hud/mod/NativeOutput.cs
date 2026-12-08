@@ -22,7 +22,7 @@ internal static class NativeOutput
         var scale = AccessTools.DeclaredMethod(typeof(GraphicsManager), nameof(GraphicsManager.ApplyRenderScale), Type.EmptyTypes);
         if (display == null || scale == null)
         {
-            log.LogWarning("The 3.3.8 display settings methods were not found.");
+            log.LogWarning("The 3.3.12 display settings methods were not found.");
             return;
         }
 

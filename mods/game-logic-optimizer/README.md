@@ -1,6 +1,6 @@
-# Game Logic Optimizer 1.0.0
+# Game Logic Optimizer 1.1.0
 
-Плагин для **NIGHT-RUNNERS PRIVATE ALPHA 3.3.8** под Windows x64. [Скачать ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/game-logic-optimizer-v1.0.0).
+Плагин для **NIGHT-RUNNERS PRIVATE ALPHA 3.3.12** под Windows x64. [Скачать ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Game-Logic-Optimizer-1.1.0.zip).
 
 Ускоряет сложные пересборки кузова и салона. Когда игра обрабатывает много групп материалов, плагин запоминает состав исходных мешей и пропускает заведомо пустые проверки. Совпадения обрабатывает штатный код. Порядок подмешей и их преобразования сохраняются.
 
@@ -8,7 +8,7 @@
 
 ## Установка
 
-Закройте игру. Нужен BepInEx 6 IL2CPP x64 с interop-сборками для 3.3.8. Распакуйте ZIP рядом с EXE игры. Для отключения задайте `Enabled = false` в `BepInEx/config/nr.gamelogicoptimizer.cfg` или удалите папку `BepInEx/plugins/NR.GameLogicOptimizer`.
+Закройте игру. Нужен BepInEx 6 IL2CPP x64 с interop-сборками для 3.3.12. Распакуйте ZIP рядом с EXE игры. Для отключения задайте `Enabled = false` в `BepInEx/config/nr.gamelogicoptimizer.cfg` или удалите папку `BepInEx/plugins/NR.GameLogicOptimizer`.
 
 Проект `mod/NR.GameLogicOptimizer.csproj` также используется [Render Optimizer](../render-optimizer/). [Инструкции по сборке](../../BUILDING.md).
 

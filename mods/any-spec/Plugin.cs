@@ -4,7 +4,7 @@ using HarmonyLib;
 
 namespace NR.AnySpec;
 
-[BepInPlugin(Id, "Any Spec", "1.1.1")]
+[BepInPlugin(Id, "Any Spec", "1.1.2")]
 public sealed class Plugin : BasePlugin
 {
     private const string Id = "nr.anyspec";

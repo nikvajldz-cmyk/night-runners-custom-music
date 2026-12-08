@@ -1,10 +1,10 @@
-# Night Tape 1.0.0
+# Night Tape 1.2.0
 
-Бесплатный фильтр старой видеокамеры для **NIGHT-RUNNERS Private Alpha 3.3.8** на Windows x64. Размытие цвета, шум в тенях и дрожание строк имитируют запись на кассету. Шейдер смягчает обработку светлых участков, чтобы сохранить цвет фар, фонарей и разметки. Проверено на Direct3D 11 с ReShade 6.8.0.
+Фильтр старой видеокамеры для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Размытие цвета, шум в тенях и дрожание строк имитируют запись на кассету. Шейдер смягчает обработку светлых участков, чтобы сохранить цвет фар, фонарей и разметки.
 
-[Скачать установочный ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/night-tape-v1.0.0/NIGHT-RUNNERS-3.3.8-Night-Tape-1.0.0.zip) · [Инструкция в текстовом виде](README-RU.txt)
+[Скачать установочный ZIP](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-Night-Tape-1.2.0.zip)
 
-[Night Tape Studio](studio/) и [Night Tape Camcorder](camcorder/) доступны отдельными версиями.
+В ZIP три варианта фильтра. Классический описан ниже, инструкции Studio и Camcorder лежат в корне архива. [Night Tape Studio](studio/) · [Night Tape Camcorder](camcorder/)
 
 ## Установка
 
@@ -25,6 +25,6 @@
 
 ## Исходник и авторство
 
-В архив входят [исходник шейдера](reshade-shaders/Shaders/NightTape.fx), четыре пресета и инструкция. Шейдер обрабатывает готовый кадр, а запускает его **ReShade от crosire и участников проекта**, который устанавливается отдельно. [ReShade](https://reshade.me/) · [Сведения об авторах каталога](../../CREDITS.md)
+Шейдер обрабатывает готовый кадр, а запускает его **ReShade от crosire и участников проекта**, который устанавливается отдельно. [Исходник шейдера](reshade-shaders/Shaders/NightTape.fx) · [ReShade](https://reshade.me/) · [Авторы каталога](../../CREDITS.md)
 
 Игра — **NIGHT-RUNNERS от PLANET JEM**. Визуальный референс ночной видеосъёмки — ролик **JDM Midnight VHS Mixup**. [NIGHT-RUNNERS](https://store.steampowered.com/app/2707900/NIGHTRUNNERS_PROLOGUE/) · [Референс](https://www.youtube.com/watch?v=Hh0NR4cMZb4)

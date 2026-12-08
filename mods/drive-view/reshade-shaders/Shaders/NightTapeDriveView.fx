@@ -1,20 +1,30 @@
 uniform float CockpitFov <
-    ui_type = "slider"; ui_category = "Drive View | Camera";
-    ui_label = "Cockpit FOV (+degrees)";
-    ui_tooltip = "Increase the driver's vertical field of view. BepInEx Drive View reads this from the saved preset.";
-    ui_min = 0.0; ui_max = 25.0; ui_step = 1.0;
+    hidden = true;
 > = 0.0;
 
+uniform int CockpitFovMode <
+    ui_type = "combo"; ui_category = "Drive View | 1st person (cockpit)";
+    ui_label = "Cockpit FOV mode"; ui_items = "Stock\0Fixed angle\0Legacy offset\0";
+    ui_tooltip = "Fixed angle uses the selected vertical FOV in the player's cockpit.";
+> = 2;
+
+uniform float CockpitFovDegrees <
+    ui_type = "slider"; ui_category = "Drive View | 1st person (cockpit)";
+    ui_label = "Cockpit angle (degrees)";
+    ui_tooltip = "Select Fixed angle above to apply this exact vertical angle inside the car.";
+    ui_min = 35.0; ui_max = 110.0; ui_step = 1.0;
+> = 100.0;
+
+uniform bool CockpitGear <
+    ui_category = "Drive View | 1st person (cockpit)"; ui_label = "Show current gear in cockpit";
+> = true;
+
 uniform float ChaseFov <
-    ui_type = "slider"; ui_category = "Drive View | Camera";
-    ui_label = "Chase FOV (+degrees)";
+    ui_type = "slider"; ui_category = "Drive View | 3rd person (chase)";
+    ui_label = "Chase FOV offset (+degrees)";
     ui_tooltip = "Increase vertical field of view for both external chase cameras.";
     ui_min = 0.0; ui_max = 25.0; ui_step = 1.0;
 > = 0.0;
-
-uniform bool CockpitGear <
-    ui_category = "Drive View | Camera"; ui_label = "Show current gear in cockpit";
-> = true;
 
 uniform int RenderScale <
     ui_type = "combo"; ui_category = "Drive View | Game graphics";
@@ -65,7 +75,7 @@ namespace NightTapeDriveViewPasses
     // Settings are consumed by the BepInEx plugin through the saved preset. This pass never touches the scene.
     float4 KeepSettings(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     {
-        return frac(float4(CockpitFov, ChaseFov, RenderScale + Reflections * 7,
+        return frac(float4(CockpitFov + CockpitFovDegrees + CockpitFovMode, ChaseFov, RenderScale + Reflections * 7,
                            Shadows + AmbientOcclusion * 5 + (CockpitGear ? 25 : 0)) / 51.0);
     }
 

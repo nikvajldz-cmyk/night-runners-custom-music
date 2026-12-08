@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace NR.DriveView;
 
-[BepInPlugin("nr.driveview", "Drive View", "1.0.0")]
+[BepInPlugin("nr.driveview", "Drive View", "1.1.1")]
 public sealed class DriveViewPlugin : BasePlugin
 {
     public override void Load()
@@ -52,7 +52,12 @@ public sealed class DriveViewBehaviour : MonoBehaviour
             current = loaded;
             DriveCamera.Apply(current);
             if (presetActive)
-                log.LogInfo($"Drive View preset applied: cockpit +{current.CockpitFov:0.#}°, chase +{current.ChaseFov:0.#}°, gear={current.CockpitGear}, render scale={current.RenderScale}.");
+            {
+                string cockpit = current.FixedCockpitFov > 0f
+                    ? $"{current.FixedCockpitFov:0.#}° fixed"
+                    : $"+{current.CockpitFov:0.#}°";
+                log.LogInfo($"Drive View preset applied: cockpit {cockpit}, chase +{current.ChaseFov:0.#}°, gear={current.CockpitGear}, render scale={current.RenderScale}.");
+            }
             else
                 log.LogInfo("Drive View controls released.");
         }

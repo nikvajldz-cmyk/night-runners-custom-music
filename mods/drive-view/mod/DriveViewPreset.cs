@@ -6,7 +6,7 @@ using System.IO;
 namespace NR.DriveView;
 
 internal readonly record struct DriveViewOptions(float CockpitFov, float ChaseFov, bool CockpitGear,
-    int RenderScale, int Shadows, int Reflections, int AmbientOcclusion);
+    int RenderScale, int Shadows, int Reflections, int AmbientOcclusion, float FixedCockpitFov);
 
 internal sealed class DriveViewPreset
 {
@@ -48,10 +48,12 @@ internal sealed class DriveViewPreset
             }
 
             if (!controlsEnabled) return true;
+            int cockpitMode = Choice(preset, "CockpitFovMode", 2, fallback: 2);
             settings = new DriveViewOptions(
-                Degrees(preset, "CockpitFov"), Degrees(preset, "ChaseFov"),
+                cockpitMode == 2 ? Degrees(preset, "CockpitFov") : 0f, Degrees(preset, "ChaseFov"),
                 ReadToggle(preset, "CockpitGear"), Scales[Choice(preset, "RenderScale", Scales.Length - 1)],
-                Choice(preset, "Shadows", 4), Choice(preset, "Reflections", 3), Choice(preset, "AmbientOcclusion", 4));
+                Choice(preset, "Shadows", 4), Choice(preset, "Reflections", 3), Choice(preset, "AmbientOcclusion", 4),
+                cockpitMode == 1 ? Number(preset, "CockpitFovDegrees", 35f, 110f, 100f) : 0f);
             return true;
         }
         catch (IOException) { return false; }
@@ -90,15 +92,17 @@ internal sealed class DriveViewPreset
         return values;
     }
 
-    private static float Degrees(Dictionary<string, string> values, string name) =>
+    private static float Degrees(Dictionary<string, string> values, string name) => Number(values, name, 0f, 25f, 0f);
+
+    private static float Number(Dictionary<string, string> values, string name, float minimum, float maximum, float fallback) =>
         values.TryGetValue(name, out string raw) &&
         float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
-        float.IsFinite(parsed) ? Math.Clamp(parsed, 0f, 25f) : 0f;
+        float.IsFinite(parsed) ? Math.Clamp(parsed, minimum, maximum) : fallback;
 
-    private static int Choice(Dictionary<string, string> values, string name, int maximum) =>
+    private static int Choice(Dictionary<string, string> values, string name, int maximum, int fallback = 0) =>
         values.TryGetValue(name, out string raw) &&
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
-        parsed >= 0 && parsed <= maximum ? parsed : 0;
+        parsed >= 0 && parsed <= maximum ? parsed : fallback;
 
     private static bool ReadToggle(Dictionary<string, string> values, string name) =>
         !values.TryGetValue(name, out string raw) || raw == "1" || raw.Equals("true", StringComparison.OrdinalIgnoreCase);

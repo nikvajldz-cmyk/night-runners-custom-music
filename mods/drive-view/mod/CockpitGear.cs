@@ -39,7 +39,7 @@ internal sealed class CockpitGear
             GUI.depth = -200;
             if (backdropStyle == null)
             {
-                // The stock GUI.DrawTexture overload is stripped in 3.3.8.
+                // The stock GUI.DrawTexture overload is stripped in 3.3.12.
                 backdropStyle = new GUIStyle();
                 backdropStyle.normal.background = Texture2D.whiteTexture;
             }
