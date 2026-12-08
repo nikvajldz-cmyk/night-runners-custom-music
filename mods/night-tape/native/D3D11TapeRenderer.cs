@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -30,10 +31,12 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
     private readonly Func<TapeStackFrame> readSettings;
     private readonly NativeHudCapture hudCapture;
     private readonly object renderGate = new();
+    private readonly HashSet<string> hudWaitReasons = new(StringComparer.Ordinal);
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private byte[] vertexBytecode = Array.Empty<byte>();
     private byte[] pixelBytecode = Array.Empty<byte>();
     private byte[] hudBytecode = Array.Empty<byte>();
+    private byte[] worldBytecode = Array.Empty<byte>();
     private byte[] captureBytecode = Array.Empty<byte>();
     private byte[] assembleBytecode = Array.Empty<byte>();
     private DeviceResources graphics;
@@ -42,9 +45,8 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
     private int lastLoggedStack;
     private bool failed;
     private bool announced;
-    private bool announcedHud;
+    private (uint Width, uint Height) announcedHudSize;
     private bool announcedWorldHud;
-    private bool warnedHud;
     private bool warnedFormat;
     private bool disposed;
 
@@ -81,7 +83,8 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 byte[] shaderSource = shader.ToArray();
                 vertexBytecode = Compile(shaderSource, "VSMain", "vs_5_0");
                 pixelBytecode = Compile(shaderSource, "PSMain", "ps_5_0");
-                hudBytecode = Compile(shaderSource, "PSRestoreHud", "ps_5_0");
+                hudBytecode = Compile(shaderSource, "PSCompositeHud", "ps_5_0");
+                worldBytecode = Compile(shaderSource, "PSCopyCleanWorld", "ps_5_0");
                 captureBytecode = Compile(shaderSource, "PSCaptureCamcorder", "ps_5_0");
                 assembleBytecode = Compile(shaderSource, "PSAssembleCamcorder", "ps_5_0");
 
@@ -280,7 +283,9 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
     {
         ID3D11Device* device = null;
         ID3D11Texture2D* backbuffer = null;
-        ID3D11Texture2D* mask = null;
+        ID3D11Texture2D* hudBlack = null;
+        ID3D11Texture2D* hudWhite = null;
+        ID3D11Texture2D* cleanWorld = null;
         ID3D11RenderTargetView* target = null;
         try
         {
@@ -313,7 +318,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 graphics = null;
                 Release(ref unsupportedDevice);
                 if (!DeviceResources.TryCreate(device, vertexBytecode, pixelBytecode, out graphics,
-                    hudBytecode, captureBytecode, assembleBytecode))
+                    hudBytecode, captureBytecode, assembleBytecode, worldBytecode))
                 {
                     device->AddRef();
                     unsupportedDevice = device;
@@ -338,25 +343,27 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             int stack = 0;
             foreach (TapeFrameSettings layer in layers)
                 stack = (stack << 3) | ((int)layer.Effect + 1);
-            bool hudExpected = false;
+            bool hudExpected = settings.ProtectHud;
             if (settings.ProtectHud && hudCapture != null)
-                mask = (ID3D11Texture2D*)hudCapture.AcquireTexture(out hudExpected);
-            if (!current.Draw(backbuffer, target, layers, stack, (float)clock.Elapsed.TotalSeconds,
-                mask, settings.ProtectHud ? settings.GearBounds : default, hudExpected,
-                settings.ProtectHud ? settings.WorldHudQuad : default))
             {
-                if (!warnedHud)
-                {
-                    warnedHud = true;
-                    log.LogWarning($"Night Tape Studio left a frame unchanged to protect the HUD. {current.HudMaskFailure ?? "Waiting for the game's HUD texture."}");
-                }
+                hudCapture.AcquireFrameTextures(out nint blackTexture, out nint whiteTexture, out nint worldTexture, out hudExpected);
+                hudBlack = (ID3D11Texture2D*)blackTexture;
+                hudWhite = (ID3D11Texture2D*)whiteTexture;
+                cleanWorld = (ID3D11Texture2D*)worldTexture;
+            }
+            if (!current.Draw(backbuffer, target, layers, stack, (float)clock.Elapsed.TotalSeconds,
+                hudBlack, settings.ProtectHud ? settings.GearBounds : default, hudExpected,
+                settings.ProtectHud ? settings.WorldHudQuad : default, cleanWorld, hudWhite))
+            {
+                string reason = current.HudCaptureFailure ?? "Waiting for the game's separate world and HUD textures.";
+                if (hudWaitReasons.Add(reason))
+                    log.LogWarning($"Night Tape Studio left a frame unchanged to protect the HUD. {reason}");
                 return;
             }
-            warnedHud = false;
-            if (!announcedHud && current.HasHudMask)
+            if (current.HasCapturedHud && announcedHudSize != (desc.Width, desc.Height))
             {
-                announcedHud = true;
-                log.LogInfo("Night Tape Studio is restoring the stock HUD after the effects.");
+                announcedHudSize = (desc.Width, desc.Height);
+                log.LogInfo($"Night Tape Studio is compositing the stock HUD over the filtered world at {desc.Width}x{desc.Height}.");
             }
             if (!announcedWorldHud && settings.ProtectHud && settings.WorldHudQuad.IsValid)
             {
@@ -380,7 +387,9 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             // Neither the texture nor the RTV may outlive this Present. Unity is
             // free to resize or recreate the swap chain at its next opportunity.
             Release(ref target);
-            Release(ref mask);
+            Release(ref cleanWorld);
+            Release(ref hudWhite);
+            Release(ref hudBlack);
             Release(ref backbuffer);
             Release(ref device);
         }
@@ -485,18 +494,23 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private ID3D11VertexShader* vertexShader;
         private ID3D11PixelShader* pixelShader;
         private ID3D11PixelShader* hudShader;
+        private ID3D11PixelShader* worldShader;
         private ID3D11PixelShader* captureShader;
         private ID3D11PixelShader* assembleShader;
-        private ID3D11BlendState* hudBlend;
-        private ID3D11ShaderResourceView* hudMask;
-        private nint hudTexture;
-        private uint hudOutputWidth;
-        private uint hudOutputHeight;
+        private ID3D11ShaderResourceView* hudBlackView;
+        private ID3D11ShaderResourceView* hudWhiteView;
+        private ID3D11ShaderResourceView* worldView;
+        private nint hudBlackTexture;
+        private nint hudWhiteTexture;
+        private nint worldTexture;
+        private bool worldViewDecodesSrgb;
+        private bool usingCleanWorld;
         private ID3D11SamplerState* sampler;
         private ID3D11RasterizerState* rasterizer;
         private ID3D11Buffer* constants;
         private readonly FrameCopy transientInput = new();
         private readonly FrameCopy originalInput = new();
+        private readonly FrameCopy filteredOutput = new();
         private readonly FrameCopy cameraSignal = new();
         private readonly FrameCopy[] fields = { new(), new() };
         private readonly LayerHistory[] histories = new LayerHistory[Enum.GetValues<TapeEffect>().Length];
@@ -512,11 +526,11 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private float previousFrameSeconds = -1;
 
         internal ID3D11Device* Device => device;
-        internal bool HasHudMask => hudMask != null;
-        internal string HudMaskFailure { get; private set; }
+        internal bool HasCapturedHud => hudBlackView != null && hudWhiteView != null && worldView != null;
+        internal string HudCaptureFailure { get; private set; }
 
         internal static bool TryCreate(ID3D11Device* device, byte[] vertex, byte[] pixel,
-            out DeviceResources resources, byte[] hud, byte[] capture, byte[] assemble)
+            out DeviceResources resources, byte[] hud, byte[] capture, byte[] assemble, byte[] world)
         {
             resources = null;
             ID3D11Device1* device1 = null;
@@ -554,7 +568,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 state = null;
                 try
                 {
-                    created.CreatePipeline(vertex, pixel, hud, capture, assemble);
+                    created.CreatePipeline(vertex, pixel, hud, capture, assemble, world);
                     resources = created;
                     return true;
                 }
@@ -573,7 +587,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             }
         }
 
-        private void CreatePipeline(byte[] vertex, byte[] pixel, byte[] hud, byte[] capture, byte[] assemble)
+        private void CreatePipeline(byte[] vertex, byte[] pixel, byte[] hud, byte[] capture, byte[] assemble, byte[] world)
         {
             fixed (byte* data = vertex)
             fixed (ID3D11VertexShader** output = &vertexShader)
@@ -585,7 +599,11 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
 
             fixed (byte* data = hud)
             fixed (ID3D11PixelShader** output = &hudShader)
-                Check(device->CreatePixelShader(data, (nuint)hud.Length, null, output), "Creating the HUD restoration shader");
+                Check(device->CreatePixelShader(data, (nuint)hud.Length, null, output), "Creating the HUD composition shader");
+
+            fixed (byte* data = world)
+            fixed (ID3D11PixelShader** output = &worldShader)
+                Check(device->CreatePixelShader(data, (nuint)world.Length, null, output), "Creating the clean world input shader");
 
             fixed (byte* data = capture)
             fixed (ID3D11PixelShader** output = &captureShader)
@@ -594,21 +612,6 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             fixed (byte* data = assemble)
             fixed (ID3D11PixelShader** output = &assembleShader)
                 Check(device->CreatePixelShader(data, (nuint)assemble.Length, null, output), "Creating the field assembly shader");
-
-            var blend = new D3D11_BLEND_DESC();
-            blend.RenderTarget[0] = new()
-            {
-                BlendEnable = true,
-                SrcBlend = D3D11_BLEND.D3D11_BLEND_SRC_ALPHA,
-                DestBlend = D3D11_BLEND.D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOp = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD,
-                SrcBlendAlpha = D3D11_BLEND.D3D11_BLEND_ZERO,
-                DestBlendAlpha = D3D11_BLEND.D3D11_BLEND_ONE,
-                BlendOpAlpha = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD,
-                RenderTargetWriteMask = (byte)D3D11_COLOR_WRITE_ENABLE.D3D11_COLOR_WRITE_ENABLE_ALL
-            };
-            fixed (ID3D11BlendState** output = &hudBlend)
-                Check(device->CreateBlendState(&blend, output), "Creating the HUD restoration blend state");
 
             var samplerDesc = new D3D11_SAMPLER_DESC
             {
@@ -686,28 +689,32 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
 
         internal bool Draw(ID3D11Texture2D* backbuffer, ID3D11RenderTargetView* target,
             ReadOnlySpan<TapeFrameSettings> layers, int stack, float elapsed,
-            ID3D11Texture2D* mask = null, TapePanelBounds gear = default, bool hudExpected = false,
-            TapeHudQuad worldHud = default)
+            ID3D11Texture2D* hudBlack = null, TapePanelBounds gear = default, bool hudExpected = false,
+            TapeHudQuad worldHud = default, ID3D11Texture2D* cleanWorld = null, ID3D11Texture2D* hudWhite = null)
         {
-            UpdateHudView(mask);
-            if (hudExpected && hudMask == null)
+            UpdateCaptureViews(hudBlack, hudWhite, cleanWorld);
+            bool useCleanWorld = HasCapturedHud;
+            if (hudExpected && !useCleanWorld)
             {
                 ForgetHistory();
                 return false;
             }
 
-            if (currentStack != stack)
+            if (currentStack != stack || usingCleanWorld != useCleanWorld)
             {
                 ForgetHistory();
                 currentStack = stack;
+                usingCleanWorld = useCleanWorld;
             }
 
             ID3DDeviceContextState* gameState = null;
             context->SwapDeviceContextState(privateState, &gameState);
             try
             {
-                bool restoreHud = hudMask != null || worldHud.IsValid || (gear.Right > gear.Left && gear.Bottom > gear.Top);
-                if (restoreHud)
+                TapePanelBounds studioPanel = useCleanWorld ? layers[0].PanelBounds : default;
+                bool restoreRaw = worldHud.IsValid || HasArea(gear) || HasArea(studioPanel);
+                bool compositeHud = useCleanWorld || restoreRaw;
+                if (restoreRaw)
                 {
                     originalInput.EnsureCreated(device, copyDescription);
                     context->CopyResource((ID3D11Resource*)originalInput.Texture, (ID3D11Resource*)backbuffer);
@@ -729,8 +736,19 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 const uint inputs = 6;
                 ID3D11ShaderResourceView** views = stackalloc ID3D11ShaderResourceView*[(int)inputs];
                 for (int i = 0; i < inputs; i++) views[i] = null;
-                foreach (TapeFrameSettings layer in layers)
+                if (compositeHud)
                 {
+                    var filteredDescription = copyDescription;
+                    filteredDescription.BindFlags |= (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET;
+                    filteredOutput.EnsureCreated(device, filteredDescription);
+                }
+
+                if (useCleanWorld)
+                    CopyCleanWorld(target, shaderSettings);
+
+                for (int index = 0; index < layers.Length; index++)
+                {
+                    TapeFrameSettings layer = layers[index];
                     GetLayerInputs(layer.Effect, out FrameCopy current, out FrameCopy previous);
                     context->CopyResource((ID3D11Resource*)current.Texture, (ID3D11Resource*)backbuffer);
 
@@ -748,7 +766,8 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                     }
                     context->PSSetShader(pixelShader, null, 0);
                     context->PSSetShaderResources(0, inputs, views);
-                    context->OMSetRenderTargets(1, &target, null);
+                    var layerTarget = compositeHud && index == layers.Length - 1 ? filteredOutput.Target : target;
+                    context->OMSetRenderTargets(1, &layerTarget, null);
                     context->Draw(3, 0);
 
                     // Both resources can be used for copies in the next layer.
@@ -756,8 +775,8 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                     for (int i = 0; i < inputs; i++) views[i] = null;
                     context->PSSetShaderResources(0, inputs, views);
                 }
-                if (restoreHud)
-                    RestoreHud(target, shaderSettings, gear, worldHud);
+                if (compositeHud)
+                    CompositeHud(target, shaderSettings, useCleanWorld, restoreRaw, gear, worldHud, studioPanel);
             }
             finally
             {
@@ -802,25 +821,42 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             nextField = 1 - nextField;
         }
 
-        private void UpdateHudView(ID3D11Texture2D* mask)
+        private static bool HasArea(TapePanelBounds bounds) => bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+
+        private static bool IsSrgb(DXGI_FORMAT value) => value is DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+            or DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM_SRGB or DXGI_FORMAT.DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+
+        private void UpdateCaptureViews(ID3D11Texture2D* hudBlack, ID3D11Texture2D* hudWhite, ID3D11Texture2D* world)
         {
-            if ((nint)mask == hudTexture && hudOutputWidth == width && hudOutputHeight == height)
+            if ((nint)hudBlack == hudBlackTexture && (nint)hudWhite == hudWhiteTexture && (nint)world == worldTexture)
                 return;
 
-            Release(ref hudMask);
-            hudTexture = (nint)mask;
-            hudOutputWidth = width;
-            hudOutputHeight = height;
-            HudMaskFailure = null;
-            if (mask == null)
+            Release(ref hudBlackView);
+            Release(ref hudWhiteView);
+            Release(ref worldView);
+            hudBlackTexture = (nint)hudBlack;
+            hudWhiteTexture = (nint)hudWhite;
+            worldTexture = (nint)world;
+            HudCaptureFailure = null;
+            if (hudBlack == null || hudWhite == null || world == null)
                 return;
 
+            hudBlackView = CreateCaptureView(hudBlack, "HUD black matte", out _);
+            if (hudBlackView != null)
+                hudWhiteView = CreateCaptureView(hudWhite, "HUD white matte", out _);
+            if (hudWhiteView != null)
+                worldView = CreateCaptureView(world, "Clean world", out worldViewDecodesSrgb);
+        }
+
+        private ID3D11ShaderResourceView* CreateCaptureView(ID3D11Texture2D* texture, string label, out bool decodesSrgb)
+        {
+            decodesSrgb = false;
             D3D11_TEXTURE2D_DESC resource;
-            mask->GetDesc(&resource);
+            texture->GetDesc(&resource);
             if (resource.Width != width || resource.Height != height || resource.SampleDesc.Count != 1 || resource.ArraySize != 1)
             {
-                HudMaskFailure = $"HUD texture {resource.Width}x{resource.Height} does not match output {width}x{height}.";
-                return;
+                HudCaptureFailure = $"{label} texture {resource.Width}x{resource.Height} does not match output {width}x{height}.";
+                return null;
             }
 
             // Unity can allocate a format family shared by linear and sRGB views.
@@ -831,26 +867,47 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 {
                     DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
                     DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_FORMAT.DXGI_FORMAT_B8G8R8X8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_B8G8R8X8_UNORM,
+                    DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
                     _ => resource.Format,
                 },
                 ViewDimension = D3D_SRV_DIMENSION.D3D_SRV_DIMENSION_TEXTURE2D
             };
             view.Texture2D.MipLevels = 1;
-            fixed (ID3D11ShaderResourceView** output = &hudMask)
-            {
-                HRESULT result = device->CreateShaderResourceView((ID3D11Resource*)mask, &view, output);
-                if (result.FAILED)
-                    HudMaskFailure = $"HUD texture view creation failed for {resource.Format} (0x{(uint)result.Value:X8}).";
-            }
+            ID3D11ShaderResourceView* output = null;
+            HRESULT result = device->CreateShaderResourceView((ID3D11Resource*)texture, &view, &output);
+            if (result.FAILED)
+                HudCaptureFailure = $"{label} texture view creation failed for {resource.Width}x{resource.Height} {resource.Format} as {view.Format} (0x{(uint)result.Value:X8}).";
+            decodesSrgb = IsSrgb(view.Format);
+            return output;
         }
 
-        private void RestoreHud(ID3D11RenderTargetView* target, Span<float> shaderSettings, TapePanelBounds gear,
-            TapeHudQuad worldHud)
+        private void CopyCleanWorld(ID3D11RenderTargetView* target, Span<float> shaderSettings)
+        {
+            shaderSettings.Clear();
+            shaderSettings[4] = IsSrgb(format) ? 1 : 0;
+            shaderSettings[5] = worldViewDecodesSrgb ? 1 : 0;
+            fixed (float* data = shaderSettings)
+                context->UpdateSubresource((ID3D11Resource*)constants, 0, null, data, 0, 0);
+
+            ID3D11ShaderResourceView* source = worldView;
+            context->PSSetShaderResources(0, 1, &source);
+            context->PSSetShader(worldShader, null, 0);
+            context->OMSetRenderTargets(1, &target, null);
+            context->Draw(3, 0);
+            context->OMSetRenderTargets(0, null, null);
+            source = null;
+            context->PSSetShaderResources(0, 1, &source);
+        }
+
+        private void CompositeHud(ID3D11RenderTargetView* target, Span<float> shaderSettings, bool useCleanWorld,
+            bool restoreRaw, TapePanelBounds gear, TapeHudQuad worldHud, TapePanelBounds studioPanel)
         {
             shaderSettings.Clear();
             shaderSettings[0] = width;
             shaderSettings[1] = height;
-            shaderSettings[3] = hudMask == null ? 0 : 1;
+            shaderSettings[3] = useCleanWorld ? 1 : 0;
+            shaderSettings[4] = IsSrgb(format) ? 1 : 0;
             shaderSettings[24] = gear.Left;
             shaderSettings[25] = gear.Top;
             shaderSettings[26] = gear.Right;
@@ -867,17 +924,22 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 shaderSettings[38] = worldHud.BottomRight.X;
                 shaderSettings[39] = worldHud.BottomRight.Y;
             }
+            shaderSettings[40] = studioPanel.Left;
+            shaderSettings[41] = studioPanel.Top;
+            shaderSettings[42] = studioPanel.Right;
+            shaderSettings[43] = studioPanel.Bottom;
             fixed (float* data = shaderSettings)
                 context->UpdateSubresource((ID3D11Resource*)constants, 0, null, data, 0, 0);
 
             ID3D11ShaderResourceView** views = stackalloc ID3D11ShaderResourceView*[3];
-            views[0] = originalInput.View;
-            views[1] = null;
-            views[2] = hudMask;
+            views[0] = filteredOutput.View;
+            views[1] = restoreRaw ? originalInput.View : null;
+            views[2] = useCleanWorld ? hudBlackView : null;
             context->PSSetShaderResources(0, 3, views);
+            ID3D11ShaderResourceView* whiteMatte = useCleanWorld ? hudWhiteView : null;
+            context->PSSetShaderResources(6, 1, &whiteMatte);
             context->PSSetShader(hudShader, null, 0);
             context->OMSetRenderTargets(1, &target, null);
-            context->OMSetBlendState(hudBlend, null, uint.MaxValue);
             context->Draw(3, 0);
         }
 
@@ -898,13 +960,19 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         {
             transientInput.Dispose();
             originalInput.Dispose();
+            filteredOutput.Dispose();
             cameraSignal.Dispose();
             foreach (FrameCopy field in fields) field.Dispose();
             nextField = 0;
             haveField = false;
             previousFrameSeconds = -1;
-            Release(ref hudMask);
-            hudTexture = 0;
+            Release(ref worldView);
+            Release(ref hudWhiteView);
+            Release(ref hudBlackView);
+            hudBlackTexture = 0;
+            hudWhiteTexture = 0;
+            worldTexture = 0;
+            usingCleanWorld = false;
             foreach (LayerHistory history in histories)
                 history?.Dispose();
             currentStack = 0;
@@ -916,7 +984,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             Release(ref constants);
             Release(ref rasterizer);
             Release(ref sampler);
-            Release(ref hudBlend);
+            Release(ref worldShader);
             Release(ref hudShader);
             Release(ref assembleShader);
             Release(ref captureShader);

@@ -4,10 +4,11 @@
 
 Texture2D<float4> Source : register(t0);
 Texture2D<float4> PreviousSource : register(t1);
-Texture2D<float4> HudMask : register(t2);
+Texture2D<float4> HudBlackMatte : register(t2);
 Texture2D<float4> CameraSignal : register(t3);
 Texture2D<float4> CurrentField : register(t4);
 Texture2D<float4> PreviousField : register(t5);
+Texture2D<float4> HudWhiteMatte : register(t6);
 SamplerState LinearClamp : register(s0);
 
 cbuffer NightTapeParameters : register(b0)
@@ -37,9 +38,10 @@ cbuffer NightTapeParameters : register(b0)
     float SdAmount               : packoffset(c7.x);
     float CameraResponse         : packoffset(c7.y);
     float HaloStrength           : packoffset(c7.z);
-    float HasWorldHud            : packoffset(c7.w);    // PSRestoreHud only.
+    float HasWorldHud            : packoffset(c7.w);    // PSCompositeHud only.
     float4 WorldHudLeft          : packoffset(c8);      // Projected bottom-left, top-left.
     float4 WorldHudRight         : packoffset(c9);      // Projected top-right, bottom-right.
+    float4 StudioPanel           : packoffset(c10);     // PSCompositeHud only.
 };
 
 static const float3 LumaWeights = float3(0.2126, 0.7152, 0.0722);
@@ -531,26 +533,55 @@ float WorldHudSide(float2 uv, float2 start, float2 end)
     return (along.x * delta.y - along.y * delta.x) / max(length(along), 0.01);
 }
 
-float4 PSRestoreHud(FullscreenOutput input) : SV_Target
+float3 ToLinear(float3 encoded)
+{
+    return lerp(encoded / 12.92, pow(max((encoded + 0.055) / 1.055, 0.0), 2.4),
+        step(0.04045, encoded));
+}
+
+float3 ToDisplay(float3 linearColor)
+{
+    return lerp(linearColor * 12.92, 1.055 * pow(max(linearColor, 0.0), 1.0 / 2.4) - 0.055,
+        step(0.0031308, linearColor));
+}
+
+float4 PSCopyCleanWorld(FullscreenOutput input) : SV_Target
+{
+    float4 world = Source.Load(int3(int2(input.Position.xy), 0));
+    bool outputIsLinear = EffectStrength > 0.0;
+    bool inputIsLinear = Exposure > 0.0;
+    if (inputIsLinear && !outputIsLinear)
+        world.rgb = ToDisplay(world.rgb);
+    else if (!inputIsLinear && outputIsLinear)
+        world.rgb = ToLinear(world.rgb);
+    return world;
+}
+
+float4 PSCompositeHud(FullscreenOutput input) : SV_Target
 {
     float2 uv = input.UV;
-    float coverage = 0.0;
-    [branch]
+    int3 pixel = int3(int2(input.Position.xy), 0);
+    float4 result = Source.Load(pixel);
+
+    // The game preserves target alpha in some UI passes. Capture their RGB on
+    // black and white in linear light to reconstruct the real color and coverage.
     if (Screen.w > 0.0)
     {
-        float2 pixel = rcp(max(Screen.xy, 1.0));
-        float alpha = HudMask.SampleLevel(LinearClamp, uv, 0.0).a;
-        // Include nearby pixels to protect the antialiased edges of text and dials.
-        alpha = max(alpha, 0.68 * max(
-            max(HudMask.SampleLevel(LinearClamp, uv + float2(pixel.x, 0.0), 0.0).a,
-                HudMask.SampleLevel(LinearClamp, uv - float2(pixel.x, 0.0), 0.0).a),
-            max(HudMask.SampleLevel(LinearClamp, uv + float2(0.0, pixel.y), 0.0).a,
-                HudMask.SampleLevel(LinearClamp, uv - float2(0.0, pixel.y), 0.0).a)));
-        coverage = smoothstep(0.006, 0.12, alpha);
+        float3 hud = HudBlackMatte.Load(pixel).rgb;
+        float3 transmission = saturate(HudWhiteMatte.Load(pixel).rgb - hud);
+        if (any(hud != 0.0) || any(transmission != 1.0))
+        {
+            bool outputIsLinear = EffectStrength > 0.0;
+            float3 scene = outputIsLinear ? result.rgb : ToLinear(result.rgb);
+            float3 composite = hud + scene * transmission;
+            result.rgb = outputIsLinear ? composite : ToDisplay(composite);
+        }
     }
 
-    // The native cockpit indicator is drawn outside the game's HUD render graph.
-    if (all(Panel.zw > Panel.xy) && all(uv >= Panel.xy) && all(uv <= Panel.zw))
+    float coverage = 0.0;
+    // Both native widgets are drawn outside the game's HUD render graph.
+    if ((all(Panel.zw > Panel.xy) && all(uv >= Panel.xy) && all(uv <= Panel.zw)) ||
+        (all(StudioPanel.zw > StudioPanel.xy) && all(uv >= StudioPanel.xy) && all(uv <= StudioPanel.zw)))
         coverage = 1.0;
 
     // World-space menu cards are part of the camera image, outside the stock UI texture.
@@ -566,5 +597,9 @@ float4 PSRestoreHud(FullscreenOutput input) : SV_Target
             -max(max(distances.x, distances.y), max(distances.z, distances.w)));
         coverage = max(coverage, smoothstep(-2.0, 0.0, inside));
     }
-    return float4(ReadScene(uv).rgb, coverage);
+    // Use the original pre-filter frame only for those regions. It already
+    // contains any stock HUD overlapping them, so it must not receive it again.
+    if (coverage > 0.0)
+        result = lerp(result, PreviousSource.Load(pixel), coverage);
+    return result;
 }

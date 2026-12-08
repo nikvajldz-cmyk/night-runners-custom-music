@@ -73,7 +73,7 @@ internal readonly record struct TapeHudQuad(TapeHudPoint BottomLeft, TapeHudPoin
 
 internal sealed class TapeFrameSettings
 {
-    internal const int ConstantCount = 40;
+    internal const int ConstantCount = 44;
     private const int ParameterOffset = 4;
     private const int BottomVhsLinesOffset = 21;
     private const int PanelOffset = 24;
@@ -93,6 +93,7 @@ internal sealed class TapeFrameSettings
     internal float Extra { get; }
     internal bool Enabled => this[TapeParameter.EffectStrength] > 0f;
     internal bool BottomVhsLines { get; }
+    internal TapePanelBounds PanelBounds => panel;
     internal float this[TapeParameter key] => values[(int)key];
 
     internal TapeFrameSettings With(TapeParameter key, float value)

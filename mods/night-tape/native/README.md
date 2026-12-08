@@ -1,8 +1,8 @@
-# Night Tape Studio 2.0.2 для BepInEx
+# Night Tape Studio 2.0.3 для BepInEx
 
 Для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Нужны Direct3D 11 в режиме SDR и BepInEx 6 IL2CPP с interop для версии 3.3.12.
 
-[Скачать Night Tape Studio 2.0.2](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-hud-realnames/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.0.2.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
+[Скачать Night Tape Studio 2.0.3](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-hud-realnames/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.0.3.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
 
 ## Установка
 
@@ -13,7 +13,7 @@
 
 Верхний список задаёт пресет всего кадра. **F8** меняет пресет выбранного эффекта. У каждого VHS-эффекта и Night Trip есть собственный **My Tape**. Панель сохраняет настройки и набор эффектов в `BepInEx/config/nr.nighttape.studio.cfg`.
 
-**Защита HUD** сохраняет резкость приборов, миникарты, индикатора передачи и 3D-карточки соперника на сходке. В версии 2.0.2 маска применяется в разрешении вывода. **Рваные полосы VHS** управляют нижней полосой и короткими срывами строк всех VHS-эффектов.
+**Защита HUD** обрабатывает кадр мира до наложения штатного интерфейса. Night Tape отдельно записывает мир и два штатных прохода HUD на чёрный и белый фон. Разница между ними даёт прозрачность, которую плагин использует при наложении HUD на обработанный мир. Приборы и миникарта сохраняют исходную резкость и прозрачность. Индикатор передачи, панель Delete и область 3D-карточки соперника защищаются отдельно. **Рваные полосы VHS** управляют нижней полосой и короткими срывами строк всех VHS-эффектов.
 
 В **Drive View** можно настроить угол камеры в салоне до 110°, смещение внешней камеры, показ передачи, масштаб рендера, тени, отражения и AO. У Studio и Camcorder есть настройки цвета, света, ленты и зерна. У Camcorder также доступны детализация SD, отклик камеры, ореолы и смешивание полей.
 
