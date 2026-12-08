@@ -1,8 +1,8 @@
-# Night Tape Studio 2.0.3 для BepInEx
+# Night Tape Studio 2.0.4 для BepInEx
 
 Для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Нужны Direct3D 11 в режиме SDR и BepInEx 6 IL2CPP с interop для версии 3.3.12.
 
-[Скачать Night Tape Studio 2.0.3](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-hud-realnames/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.0.3.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
+[Скачать Night Tape Studio 2.0.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-hud-layers/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.0.4.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
 
 ## Установка
 
@@ -13,7 +13,7 @@
 
 Верхний список задаёт пресет всего кадра. **F8** меняет пресет выбранного эффекта. У каждого VHS-эффекта и Night Trip есть собственный **My Tape**. Панель сохраняет настройки и набор эффектов в `BepInEx/config/nr.nighttape.studio.cfg`.
 
-**Защита HUD** обрабатывает кадр мира до наложения штатного интерфейса. Night Tape отдельно записывает мир и два штатных прохода HUD на чёрный и белый фон. Разница между ними даёт прозрачность, которую плагин использует при наложении HUD на обработанный мир. Приборы и миникарта сохраняют исходную резкость и прозрачность. Индикатор передачи, панель Delete и область 3D-карточки соперника защищаются отдельно. **Рваные полосы VHS** управляют нижней полосой и короткими срывами строк всех VHS-эффектов.
+**Защита HUD** обрабатывает кадр мира до наложения штатного интерфейса. Night Tape отдельно записывает мир и два штатных прохода HUD на чёрный и белый фон. Разница между ними даёт прозрачность, которую плагин использует при наложении HUD на обработанный мир. Буферы мира и HUD приводятся к ориентации итогового кадра Direct3D 11. Приборы и миникарта сохраняют исходную резкость и прозрачность. Индикатор передачи, панель Delete и область 3D-карточки соперника защищаются отдельно. **Рваные полосы VHS** управляют нижней полосой и короткими срывами строк всех VHS-эффектов.
 
 В **Drive View** можно настроить угол камеры в салоне до 110°, смещение внешней камеры, показ передачи, масштаб рендера, тени, отражения и AO. У Studio и Camcorder есть настройки цвета, света, ленты и зерна. У Camcorder также доступны детализация SD, отклик камеры, ореолы и смешивание полей.
 
@@ -32,4 +32,4 @@ dotnet build mods/night-tape/native/NightTapeStudio.csproj -c Release "-p:GameDi
 
 ## Авторы и компоненты
 
-Шейдеры и пресеты адаптированы из [Night Tape](../), [Studio](../studio/), [Camcorder](../camcorder/), [Night Trip](../night-trip/) и [Drive View](../../drive-view/) из этого каталога. Для панели используется общий вспомогательный код Unity IMGUI. Плагин интегрируется с игрой через BepInEx, HarmonyX и Il2CppInterop. Нативный рендерер использует TerraFX.Interop.Windows и MonoMod.RuntimeDetour. [Авторы и сторонние компоненты](https://github.com/nikvajldz-cmyk/night-runners-custom-music/blob/nr-3.3.12-hud-realnames/CREDITS.md) · [TerraFX.Interop.Windows](https://github.com/terrafx/terrafx.interop.windows) · [MonoMod](https://github.com/MonoMod/MonoMod)
+Шейдеры и пресеты адаптированы из [Night Tape](../), [Studio](../studio/), [Camcorder](../camcorder/), [Night Trip](../night-trip/) и [Drive View](../../drive-view/) из этого каталога. Для панели используется общий вспомогательный код Unity IMGUI. Плагин интегрируется с игрой через BepInEx, HarmonyX и Il2CppInterop. Нативный рендерер использует TerraFX.Interop.Windows и MonoMod.RuntimeDetour. [Авторы и сторонние компоненты](https://github.com/nikvajldz-cmyk/night-runners-custom-music/blob/nr-3.3.12-hud-layers/CREDITS.md) · [TerraFX.Interop.Windows](https://github.com/terrafx/terrafx.interop.windows) · [MonoMod](https://github.com/MonoMod/MonoMod)

@@ -885,6 +885,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private void CopyCleanWorld(ID3D11RenderTargetView* target, Span<float> shaderSettings)
         {
             shaderSettings.Clear();
+            shaderSettings[1] = height;
             shaderSettings[4] = IsSrgb(format) ? 1 : 0;
             shaderSettings[5] = worldViewDecodesSrgb ? 1 : 0;
             fixed (float* data = shaderSettings)

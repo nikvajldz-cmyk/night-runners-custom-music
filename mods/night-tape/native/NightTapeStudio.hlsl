@@ -545,9 +545,17 @@ float3 ToDisplay(float3 linearColor)
         step(0.0031308, linearColor));
 }
 
+int3 UnityCapturePixel(float4 position)
+{
+    int2 pixel = int2(position.xy);
+    // The game presents its Unity render-graph textures with Y reflected.
+    // Reproduce that transform only when reading captured world or HUD targets.
+    return int3(pixel.x, int(Screen.y) - 1 - pixel.y, 0);
+}
+
 float4 PSCopyCleanWorld(FullscreenOutput input) : SV_Target
 {
-    float4 world = Source.Load(int3(int2(input.Position.xy), 0));
+    float4 world = Source.Load(UnityCapturePixel(input.Position));
     bool outputIsLinear = EffectStrength > 0.0;
     bool inputIsLinear = Exposure > 0.0;
     if (inputIsLinear && !outputIsLinear)
@@ -567,8 +575,9 @@ float4 PSCompositeHud(FullscreenOutput input) : SV_Target
     // black and white in linear light to reconstruct the real color and coverage.
     if (Screen.w > 0.0)
     {
-        float3 hud = HudBlackMatte.Load(pixel).rgb;
-        float3 transmission = saturate(HudWhiteMatte.Load(pixel).rgb - hud);
+        int3 hudPixel = UnityCapturePixel(input.Position);
+        float3 hud = HudBlackMatte.Load(hudPixel).rgb;
+        float3 transmission = saturate(HudWhiteMatte.Load(hudPixel).rgb - hud);
         if (any(hud != 0.0) || any(transmission != 1.0))
         {
             bool outputIsLinear = EffectStrength > 0.0;
