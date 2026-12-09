@@ -12,12 +12,13 @@ using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using Il2CppInterop.Runtime.Attributes;
 using Il2CppInterop.Runtime.Injection;
+using PlanetJem.UI.Hints;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.6")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.7")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()
@@ -95,6 +96,7 @@ internal sealed class TapeStudioRuntime : IDisposable
     private bool frameDirty = true;
     private bool roadScenePublished;
     private TapePanelBounds publishedBounds;
+    private TapePanelBounds publishedPreview;
     private TapePanelBounds publishedGear;
     private TapeHudQuad publishedWorldHud;
     private bool startAttempted;
@@ -198,8 +200,11 @@ internal sealed class TapeStudioRuntime : IDisposable
     internal void Select(TapePreset target)
     {
         var layer = Selected;
-        if (disposed || !Enum.IsDefined(typeof(TapePreset), target) || target == layer.Preset) return;
-        layer.Select(target);
+        if (disposed || !Enum.IsDefined(typeof(TapePreset), target)) return;
+        bool enable = target != TapePreset.Original && !layer.Enabled;
+        if (target == layer.Preset && !enable) return;
+        if (target != layer.Preset) layer.Select(target);
+        if (enable) layer.Enabled = enabledEffects[(int)layer.Effect] = true;
         stackPreset = null;
         UpdateEffects(save: true);
         log.LogInfo($"Night Tape {layer.Effect} preset: {target}");
@@ -228,7 +233,9 @@ internal sealed class TapeStudioRuntime : IDisposable
     private void Change(TapeFrameSettings settings)
     {
         if (disposed || settings == null || settings.Effect != Selected.Effect || ReferenceEquals(settings, Selected.Current)) return;
-        Selected.Edit(settings);
+        var layer = Selected;
+        layer.Edit(settings);
+        if (!layer.Enabled) layer.Enabled = enabledEffects[(int)layer.Effect] = true;
         stackPreset = null;
         UpdateEffects(save: false);
     }
@@ -347,18 +354,27 @@ internal sealed class TapeStudioRuntime : IDisposable
 
     private void PublishFrame()
     {
-        bool roadScene = CanRenderRoadScene();
+        var game = GodConstant.Instance;
+        bool sceneReady = CanRenderScene(game);
+        bool roadScene = sceneReady && IsRoadScene(game);
+        bool garagePreview = sceneReady && panel.IsOpen &&
+            (int)game.scene_currentType == GodConstant.Scene_currentType.GARAGE &&
+            game.currenthomegarage && !game.currenthomegarage.IsSpawningGarageCars && !UIHints.IsWarnActive;
+        panel.SetGaragePreview(garagePreview);
         var bounds = panel.TryGetPanelRectNormalized(out var rectangle) ? Bounds(rectangle) : default;
+        var preview = garagePreview && panel.TryGetPreviewRectNormalized(out var previewRect) ? Bounds(previewRect) : default;
         var gear = roadScene && protectHudEntry.Value && driveView.TryGetGearBoundsNormalized(out var gearRect) ? Bounds(gearRect) : default;
-        if (!frameDirty && roadScenePublished == roadScene && publishedBounds.Equals(bounds) && publishedGear.Equals(gear)) return;
+        if (!frameDirty && roadScenePublished == roadScene && publishedBounds.Equals(bounds) &&
+            publishedPreview.Equals(preview) && publishedGear.Equals(gear)) return;
         frameDirty = false;
         if (roadScenePublished != roadScene && rendererInstalled)
             log.LogInfo(roadScene ? "Night Tape Studio resumed the road effect." :
                 "Night Tape Studio suspended the road effect for the native game interface or a transition.");
         roadScenePublished = roadScene;
         publishedBounds = bounds;
+        publishedPreview = preview;
         publishedGear = gear;
-        if (!roadScene)
+        if (!roadScene && !preview.HasArea)
         {
             hudCapture?.SetEnabled(false);
             publishedWorldHud = default;
@@ -371,12 +387,13 @@ internal sealed class TapeStudioRuntime : IDisposable
         {
             var layer = layers[(int)effect];
             if (!layer.Enabled || !layer.Current.Enabled) continue;
-            active.Add(layer.Current.WithBottomVhsLines(bottomVhsLinesEntry.Value).WithPanel(bounds));
+            active.Add(layer.Current.WithBottomVhsLines(bottomVhsLinesEntry.Value).WithPanel(roadScene ? bounds : default));
         }
-        hudCapture?.SetEnabled(protectHudEntry.Value && active.Count > 0);
+        bool protectHud = roadScene && protectHudEntry.Value;
+        hudCapture?.SetEnabled(protectHud && active.Count > 0);
         // The render thread sees one immutable snapshot for the entire frame.
-        Volatile.Write(ref published, new TapeStackFrame(active.ToArray(), protectHudEntry.Value, gear,
-            protectHudEntry.Value ? publishedWorldHud : default));
+        Volatile.Write(ref published, new TapeStackFrame(active.ToArray(), protectHud, gear,
+            protectHud ? publishedWorldHud : default, preview));
     }
 
     internal void RefreshWorldHud()
@@ -389,15 +406,13 @@ internal sealed class TapeStudioRuntime : IDisposable
         var projected = current.Enabled && current.ProtectHud ? worldHud.ProjectCard() : default;
         if (publishedWorldHud.Equals(projected)) return;
         publishedWorldHud = projected;
-        Volatile.Write(ref published, new TapeStackFrame(current.Layers, current.ProtectHud, current.GearBounds, projected));
+        Volatile.Write(ref published, new TapeStackFrame(current.Layers, current.ProtectHud, current.GearBounds,
+            projected, current.PreviewBounds));
     }
 
-    private static bool CanRenderRoadScene()
+    private static bool CanRenderScene(GodConstant game)
     {
-        var game = GodConstant.Instance;
         if (!game || game.quittingGame || game.gameIsPaused || game.cinematic_playing || game.loading_StayInLoadingScreen)
-            return false;
-        if ((int)game.scene_currentType is not (GodConstant.Scene_currentType.FREEROAM or GodConstant.Scene_currentType.MEETSPOT))
             return false;
 
         var dashboard = game.UI_Data;
@@ -413,7 +428,13 @@ internal sealed class TapeStudioRuntime : IDisposable
                 (dawnNotice && dawnNotice.gameObject.activeInHierarchy))
                 return false;
         }
+        return true;
+    }
 
+    private static bool IsRoadScene(GodConstant game)
+    {
+        if ((int)game.scene_currentType is not (GodConstant.Scene_currentType.FREEROAM or GodConstant.Scene_currentType.MEETSPOT))
+            return false;
         var world = game.floatingPoint_drivingScene;
         return world && !world.player_changeScene;
     }

@@ -47,6 +47,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
     private bool announced;
     private (uint Width, uint Height) announcedHudSize;
     private bool announcedWorldHud;
+    private bool announcedGaragePreview;
     private bool warnedFormat;
     private bool disposed;
 
@@ -333,16 +334,27 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 lastChain = (nint)chain;
                 current.ForgetHistory();
             }
-            current.Resize(desc);
-            if (device->CreateRenderTargetView((ID3D11Resource*)backbuffer, null, &target).FAILED)
-                return;
-
             var layers = settings.Layers;
             // Encode the ordered list of active effect IDs. A changed input stack
             // invalidates the history of the effects using earlier layers as input.
             int stack = 0;
             foreach (TapeFrameSettings layer in layers)
                 stack = (stack << 3) | ((int)layer.Effect + 1);
+            float elapsed = (float)clock.Elapsed.TotalSeconds;
+            if (settings.PreviewBounds.HasArea)
+            {
+                if (current.DrawGaragePreview(backbuffer, desc, settings.PreviewBounds, layers, stack, elapsed))
+                {
+                    if (!announcedGaragePreview)
+                        log.LogInfo("Night Tape Studio rendered the garage preview on D3D11.");
+                    announcedGaragePreview = true;
+                }
+                return;
+            }
+            current.Resize(desc);
+            if (device->CreateRenderTargetView((ID3D11Resource*)backbuffer, null, &target).FAILED)
+                return;
+
             bool hudExpected = settings.ProtectHud;
             if (settings.ProtectHud && hudCapture != null)
             {
@@ -351,7 +363,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
                 hudWhite = (ID3D11Texture2D*)whiteTexture;
                 cleanWorld = (ID3D11Texture2D*)worldTexture;
             }
-            if (!current.Draw(backbuffer, target, layers, stack, (float)clock.Elapsed.TotalSeconds,
+            if (!current.Draw(backbuffer, target, layers, stack, elapsed,
                 hudBlack, settings.ProtectHud ? settings.GearBounds : default, hudExpected,
                 settings.ProtectHud ? settings.WorldHudQuad : default, cleanWorld, hudWhite))
             {
@@ -511,6 +523,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private readonly FrameCopy transientInput = new();
         private readonly FrameCopy originalInput = new();
         private readonly FrameCopy filteredOutput = new();
+        private readonly FrameCopy garagePreview = new();
         private readonly FrameCopy cameraSignal = new();
         private readonly FrameCopy[] fields = { new(), new() };
         private readonly LayerHistory[] histories = new LayerHistory[Enum.GetValues<TapeEffect>().Length];
@@ -521,6 +534,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private uint height;
         private DXGI_FORMAT format;
         private int currentStack;
+        private D3D11_BOX previewSource;
         private int nextField;
         private bool haveField;
         private float previousFrameSeconds = -1;
@@ -686,6 +700,41 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             previousFrameSeconds = -1;
             currentStack = 0;
         }
+
+        internal bool DrawGaragePreview(ID3D11Texture2D* backbuffer, D3D11_TEXTURE2D_DESC target,
+            TapePanelBounds bounds, ReadOnlySpan<TapeFrameSettings> layers, int stack, float elapsed)
+        {
+            var source = new D3D11_BOX
+            {
+                left = PixelEdge(bounds.Left, target.Width),
+                top = PixelEdge(bounds.Top, target.Height),
+                right = PixelEdge(bounds.Right, target.Width),
+                bottom = PixelEdge(bounds.Bottom, target.Height),
+                back = 1
+            };
+            if (source.right <= source.left || source.bottom <= source.top) return false;
+
+            target.Width = source.right - source.left;
+            target.Height = source.bottom - source.top;
+            Resize(target);
+            if (previewSource.left != source.left || previewSource.top != source.top)
+                ForgetHistory();
+            previewSource = source;
+            var description = copyDescription;
+            description.BindFlags |= (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET;
+            garagePreview.EnsureCreated(device, description);
+
+            // Filter only the selected preview pixels. The game UI and the
+            // editor outside this rectangle stay on the original backbuffer.
+            var input = (ID3D11Resource*)backbuffer;
+            var region = (ID3D11Resource*)garagePreview.Texture;
+            context->CopySubresourceRegion(region, 0, 0, 0, 0, input, 0, &source);
+            if (!Draw(garagePreview.Texture, garagePreview.Target, layers, stack, elapsed)) return false;
+            context->CopySubresourceRegion(input, 0, source.left, source.top, 0, region, 0, null);
+            return true;
+        }
+
+        private static uint PixelEdge(float fraction, uint size) => (uint)MathF.Round(Math.Clamp(fraction, 0f, 1f) * size);
 
         internal bool Draw(ID3D11Texture2D* backbuffer, ID3D11RenderTargetView* target,
             ReadOnlySpan<TapeFrameSettings> layers, int stack, float elapsed,
@@ -962,6 +1011,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             transientInput.Dispose();
             originalInput.Dispose();
             filteredOutput.Dispose();
+            garagePreview.Dispose();
             cameraSignal.Dispose();
             foreach (FrameCopy field in fields) field.Dispose();
             nextField = 0;

@@ -131,6 +131,7 @@ internal sealed class NightTapeStudioPanel
     private NativeDriveViewOptions driveOptions;
     private bool driveSelected;
     private bool protectHud;
+    private bool garagePreview;
     private int driveTab;
     private int tab;
     private int heldSlider = -1;
@@ -140,9 +141,6 @@ internal sealed class NightTapeStudioPanel
     private GUIStyle bold;
 
     internal bool IsOpen { get; private set; }
-#if NIGHT_TAPE_LAB
-    internal int LastPaintedFrame { get; private set; } = -1;
-#endif
     internal string CloseShortcut { get; set; } = "Delete";
     internal Action<TapeFrameSettings> SettingsChanged { get; set; }
     internal Action<bool> BottomVhsLinesChanged { get; set; }
@@ -213,6 +211,8 @@ internal sealed class NightTapeStudioPanel
 
     internal void SetStackPreset(TapeStackPreset? selected) => stackPreset = selected;
 
+    internal void SetGaragePreview(bool enabled) => garagePreview = enabled;
+
     internal void Toggle() => SetVisible(!IsOpen);
 
     internal void SetVisible(bool open)
@@ -232,7 +232,33 @@ internal sealed class NightTapeStudioPanel
     {
         normalized = default;
         if (!IsOpen || options == null || !TryLayout(out var panel, out _)) return false;
-        normalized = new Rect(panel.x / Screen.width, panel.y / Screen.height, panel.width / Screen.width, panel.height / Screen.height);
+        normalized = Normalize(panel);
+        return true;
+    }
+
+    internal bool TryGetPreviewRectNormalized(out Rect normalized)
+    {
+        normalized = default;
+        if (!IsOpen || !TryLayout(out var panel, out float scale) || !TryPreviewLayout(panel, scale, out var preview))
+            return false;
+        normalized = Normalize(preview);
+        return true;
+    }
+
+    private static Rect Normalize(Rect rect) =>
+        new(rect.x / Screen.width, rect.y / Screen.height, rect.width / Screen.width, rect.height / Screen.height);
+
+    private bool TryPreviewLayout(Rect panel, float scale, out Rect preview)
+    {
+        preview = default;
+        if (!garagePreview || driveSelected) return false;
+        float inset = MathF.Ceiling(18f * scale);
+        float width = MathF.Floor(MathF.Min(panel.x - 2f * inset, 750f * scale));
+        if (width < 80f) return false;
+        float height = MathF.Floor(MathF.Min(width * .66f, Screen.height * .55f));
+        float left = MathF.Floor(panel.x - inset - width);
+        float top = MathF.Floor((Screen.height - height) * .54f);
+        preview = new Rect(left, top, width, height);
         return true;
     }
 
@@ -255,9 +281,6 @@ internal sealed class NightTapeStudioPanel
             GUI.depth = -6000;
             GUI.backgroundColor = Color.white;
             Paint(panel, scale, current.mousePosition);
-#if NIGHT_TAPE_LAB
-            LastPaintedFrame = Time.frameCount;
-#endif
         }
         finally
         {
@@ -289,6 +312,16 @@ internal sealed class NightTapeStudioPanel
 
     private void Paint(Rect panel, float scale, Vector2 pointer)
     {
+        if (TryPreviewLayout(panel, scale, out var preview))
+        {
+            float header = 27f * scale;
+            var title = new Rect(preview.x - 1f, preview.y - header, preview.width + 2f, header);
+            Fill(title, Header);
+            Label(title, "Предпросмотр VHS", 14f * scale, Caption, centered: true);
+            Fill(new Rect(preview.x - 1f, preview.y, 1f, preview.height + 1f), Accent);
+            Fill(new Rect(preview.xMax, preview.y, 1f, preview.height + 1f), Accent);
+            Fill(new Rect(preview.x, preview.yMax, preview.width, 1f), Accent);
+        }
         var settings = SettingsColumn(panel, scale);
         Fill(panel, Panel);
         Fill(new Rect(panel.x, panel.y, panel.width, 53f * scale), Header);
@@ -334,9 +367,9 @@ internal sealed class NightTapeStudioPanel
             DrawSlider(settings, scale, row, controls[row], pointer);
 
         string note = driveSelected ? (!driveOptions.Enabled ? "Drive View выключен." : string.Empty) :
-            !enabledEffects[(int)effect] ? "Эффект выключен." :
-            effect == TapeEffect.Detail ? string.Empty :
             preset == TapePreset.Original ? "Оригинал выключает обработку этого эффекта." :
+            !enabledEffects[(int)effect] ? "Изменение параметра включит эффект." :
+            effect == TapeEffect.Detail ? string.Empty :
             preset == TapePreset.MyTape ? "Ручные настройки My Tape." : "Ручные правки сохраняются в My Tape.";
         if (note.Length > 0)
         {

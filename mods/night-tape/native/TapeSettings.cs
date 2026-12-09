@@ -59,6 +59,7 @@ internal readonly struct TapePanelBounds : IEquatable<TapePanelBounds>
     internal TapePanelBounds(float left, float top, float right, float bottom) =>
         (Left, Top, Right, Bottom) = (left, top, right, bottom);
 
+    internal bool HasArea => Right > Left && Bottom > Top;
     public bool Equals(TapePanelBounds other) => Left == other.Left && Top == other.Top && Right == other.Right && Bottom == other.Bottom;
 }
 
@@ -147,12 +148,13 @@ internal sealed class TapeFrameSettings
 internal sealed class TapeStackFrame
 {
     internal TapeStackFrame(TapeFrameSettings[] layers, bool protectHud = false, TapePanelBounds gearBounds = default,
-        TapeHudQuad worldHudQuad = default) =>
-        (Layers, ProtectHud, GearBounds, WorldHudQuad) = (layers, protectHud, gearBounds, worldHudQuad);
+        TapeHudQuad worldHudQuad = default, TapePanelBounds previewBounds = default) =>
+        (Layers, ProtectHud, GearBounds, WorldHudQuad, PreviewBounds) = (layers, protectHud, gearBounds, worldHudQuad, previewBounds);
     internal TapeFrameSettings[] Layers { get; }
     internal bool ProtectHud { get; }
     internal TapePanelBounds GearBounds { get; }
     internal TapeHudQuad WorldHudQuad { get; }
+    internal TapePanelBounds PreviewBounds { get; }
     internal bool Enabled => Layers.Length != 0;
 }
 
