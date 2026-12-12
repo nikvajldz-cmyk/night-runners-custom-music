@@ -74,7 +74,7 @@ internal readonly record struct TapeHudQuad(TapeHudPoint BottomLeft, TapeHudPoin
 
 internal sealed class TapeFrameSettings
 {
-    internal const int ConstantCount = 44;
+    internal const int ConstantCount = 60;
     // Private world pass, excluded from the user-reorderable tape presets.
     internal const TapeEffect WeatherPass = (TapeEffect)5;
     internal static TapeFrameSettings Climate(int key)

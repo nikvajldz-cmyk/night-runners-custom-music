@@ -1,8 +1,8 @@
-# Night Tape Studio 2.2.4 для BepInEx
+# Night Tape Studio 2.2.5 для BepInEx
 
 Для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. Нужны Direct3D 11 в режиме SDR и BepInEx 6 IL2CPP с interop для версии 3.3.12.
 
-[Скачать Night Tape Studio 2.2.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.4/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.2.4.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
+[Скачать Night Tape Studio 2.2.5](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.5/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.2.5.zip) · [Подготовить BepInEx и interop](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12)
 
 ## Установка
 
@@ -35,6 +35,8 @@
 - **Зима** добавляет снегопад, снег на дороге и обочинах. На вкладке «Свет и детали» настройте шлейф под задними шинами. При 0% он отключается.
 - **Оригинал** возвращает штатные материалы и убирает осадки. Для сброса при закрытой игре установите Mode = 0 в секции [Weather] файла BepInEx/config/nr.nighttape.studio.cfg.
 
+В 2.2.5 на мокром асфальте появился мягкий свет вдоль кузова. Его цвет зависит от неона машины игрока. При выключенной подсветке дополнительное свечение исчезает. Сила эффекта зависит от влажности дороги и настройки «Отражения SSR».
+
 В 2.2.4 фильтры работают на площадках Meetspot после загрузки. Убраны светящиеся кольца на дороге, уменьшен шум дождя в салоне. Снежная пыль и водяная взвесь следуют за точками контакта шин с дорогой.
 
 Эффекты визуальные, сцепление шин и физика не меняются. SSR использует только видимую часть сцены. Положение щёток приблизительное и зависит от угла обзора. Осадки под навесами и границы сугробов иногда отображаются неточно.
@@ -52,6 +54,6 @@ dotnet build mods/night-tape/native/NightTapeStudio.csproj -c Release "-p:GameDi
 
 ## Авторы и компоненты
 
-Шейдеры и пресеты адаптированы из [Night Tape](../), [Studio](../studio/), [Camcorder](../camcorder/), [Night Trip](../night-trip/) и [Drive View](../../drive-view/) из этого каталога. Для панели используется общий вспомогательный код Unity IMGUI. Плагин интегрируется с игрой через BepInEx, HarmonyX и Il2CppInterop. Нативный рендерер использует TerraFX.Interop.Windows и MonoMod.RuntimeDetour. [Авторы и сторонние компоненты](https://github.com/nikvajldz-cmyk/night-runners-custom-music/blob/nr-3.3.12-tape-2.2.4/CREDITS.md) · [TerraFX.Interop.Windows](https://github.com/terrafx/terrafx.interop.windows) · [MonoMod](https://github.com/MonoMod/MonoMod)
+Шейдеры и пресеты адаптированы из [Night Tape](../), [Studio](../studio/), [Camcorder](../camcorder/), [Night Trip](../night-trip/) и [Drive View](../../drive-view/) из этого каталога. Для панели используется общий вспомогательный код Unity IMGUI. Плагин интегрируется с игрой через BepInEx, HarmonyX и Il2CppInterop. Нативный рендерер использует TerraFX.Interop.Windows и MonoMod.RuntimeDetour. [Авторы и сторонние компоненты](https://github.com/nikvajldz-cmyk/night-runners-custom-music/blob/nr-3.3.12-tape-2.2.5/CREDITS.md) · [TerraFX.Interop.Windows](https://github.com/terrafx/terrafx.interop.windows) · [MonoMod](https://github.com/MonoMod/MonoMod)
 
 Визуальный ориентир для дождя — [Realistic Rain Weather от AZX777](https://www.nexusmods.com/nightrunners/mods/111). Ориентир для звука — [дождь в салоне от kalinkamalinka348](https://www.youtube.com/watch?v=RblaQUAMEsY). Звук синтезируется в плагине. Файлы NightRain и аудиозапись в сборку не входят.

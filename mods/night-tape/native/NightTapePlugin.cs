@@ -19,7 +19,7 @@ using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.2.4")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.2.5")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()
@@ -407,6 +407,7 @@ internal sealed class TapeStudioRuntime : IDisposable
     internal void RefreshWorldHud()
     {
         if (disposed) return;
+        panel.Weather?.RefreshVehicleLight();
         // The game can change scenes or show the loading screen after our Update.
         PublishFrame();
         var current = published;

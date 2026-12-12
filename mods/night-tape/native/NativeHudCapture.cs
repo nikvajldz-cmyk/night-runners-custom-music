@@ -45,7 +45,7 @@ internal sealed class NativeHudCapture : IDisposable
     private bool reportedTextures;
     private bool failed;
     internal static volatile bool RainEnabled;
-    internal static readonly float[] RainData=new float[11];
+    internal static readonly float[] RainData=new float[27];
     private RTHandle depthTarget;
     private nint depthPtr;
     private bool depthReady,depthFailed,depthLogged;

@@ -519,6 +519,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             lock(data){
                 data.AsSpan(0,7).CopyTo(constants[10..]);
                 data.AsSpan(7,4).CopyTo(constants[32..]);
+                data.AsSpan(11,16).CopyTo(constants[44..]);
             }
             nint ptr=NativeHudCapture.TakeDepth();
             try{

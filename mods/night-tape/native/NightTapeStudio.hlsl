@@ -42,6 +42,10 @@ cbuffer NightTapeParameters : register(b0)
     float4 WorldHudLeft          : packoffset(c8);      // Projected bottom-left, top-left.
     float4 WorldHudRight         : packoffset(c9);      // Projected top-right, bottom-right.
     float4 StudioPanel           : packoffset(c10);     // PSCompositeHud only.
+    float4 RearPlate             : packoffset(c11);
+    float4 VehicleCenter         : packoffset(c12);
+    float4 VehicleAxis           : packoffset(c13);
+    float4 ExteriorLight         : packoffset(c14);
 };
 
 static const float3 LumaWeights = float3(0.2126, 0.7152, 0.0722);
@@ -512,6 +516,13 @@ float3 EyePos(float2 uv,float2 scale)
 {
     return float3((uv-.5)*scale,1)*EyeZ(uv);
 }
+// Use the real rear plate mount instead of clipping bright pixels across the screen.
+float PlateMask(float2 s,float2 scale)
+{
+    if(RearPlate.w<.5)return 0;
+    float2 d=((s-.5)*scale*RearPlate.z-RearPlate.xy)/float2(.23,.135);
+    return 1-smoothstep(.87,1.52,length(d));
+}
 float3 WetRoad(float2 uv,float3 base)
 {
     float2 scale=SignalWear*float2(2*Screen.x/Screen.y,-2);
@@ -524,6 +535,29 @@ float3 WetRoad(float2 uv,float3 base)
     float3 vertical=WorldHudLeft.xyz;
     float incline=abs(dot(n,vertical));
     if(!(incline>.89) || dot(pos,vertical)>-.16)return base;
+    float3 delta=pos-VehicleCenter.xyz;
+    float3 flatAxis=VehicleAxis.xyz-vertical*dot(VehicleAxis.xyz,vertical);
+    float3 along=flatAxis*rsqrt(max(.001,dot(flatAxis,flatAxis)));
+    float2 local=float2(dot(delta,cross(vertical,along)),dot(delta,along));
+    float high=dot(delta,vertical);
+    float2 edgeDistance=max(0,abs(local)-float2(.76,1.87));
+    float nearCar=VehicleCenter.w*(1-smoothstep(2.2,5.5,length(local)));
+    if(nearCar>0 && ExteriorLight.w>0 && high<.12 && high>-1.6){
+        float3 hue=ExteriorLight.rgb/max(.001,max(ExteriorLight.r,max(ExteriorLight.g,ExteriorLight.b)));
+        float2 spread=edgeDistance/float2(.58,1.13);
+        float footprint=exp2(-1.65*dot(spread,spread));
+        float energy=ExteriorLight.w/(ExteriorLight.w+6);
+        // Compress the single point glint only on the ground around the player.
+        float peak=max(base.r,max(base.g,base.b));
+        float3 chroma=base/max(.001,peak);
+        float match=1-smoothstep(.35,1.12,length(chroma-hue));
+        float centerGlint=(1-smoothstep(.18,.44,abs(local.x)))*(1-smoothstep(.8,1.55,abs(local.y+2.55)));
+        float hot=nearCar*max(match,centerGlint)*smoothstep(.085,.24,peak)*Vignette;
+        base*=lerp(1.,.075/max(.075,peak),hot);
+        float grain=WeatherSeed(floor(local*75)).x;
+        float falloff=footprint*nearCar*smoothstep(.89,.99,incline);
+        base+=lerp(hue,hue*hue,.63)*falloff*energy*Vignette*(.14+.205*VehicleAxis.w)*(.76+.24*grain)*(1-saturate(base));
+    }
     float3 dir=reflect(normalize(pos),n);
     if(dir.z<.05 || dot(dir,vertical)<.015)return base;
     float last=.08;
@@ -546,8 +580,19 @@ float3 WetRoad(float2 uv,float3 base)
             if(abs(p.z-EyeZ(s))>.6)break;
             float2 edge=min(s,1-s);
             float fade=saturate(min(edge.x,edge.y)*12)*smoothstep(.89,.99,incline);
-            float2 blur=float2(.00045,.0018)*(1+dist*.09);
-            float3 lit=ReadScene(s).rgb*.5+.25*(ReadScene(s+blur).rgb+ReadScene(s-blur).rgb);
+            float2 blur=float2(.0013,.0055)*(1+min(dist,12)*.075)*(1.55-.55*VehicleAxis.w);
+            float3 lit=ReadScene(s).rgb*.24;
+            lit+=.19*(ReadScene(s+blur).rgb+ReadScene(s-blur).rgb);
+            lit+=.13*(ReadScene(s+float2(-blur.x,2*blur.y)).rgb+ReadScene(s-float2(-blur.x,2*blur.y)).rgb);
+            lit+=.06*(ReadScene(s+float2(0,3.8*blur.y)).rgb+ReadScene(s-float2(0,3.8*blur.y)).rgb);
+            float mask=PlateMask(s,scale);
+            float nearBody=nearCar*(1-smoothstep(1.0,2.4,abs(p.z-VehicleCenter.z)));
+            float peak=max(lit.r,max(lit.g,lit.b));
+            float neutral=min(lit.r,min(lit.g,lit.b))/max(.001,peak);
+            float glare=nearBody*smoothstep(.48,.89,neutral)*smoothstep(.42,.93,peak);
+            lit*=1-.83*glare;
+            fade*=1-.985*mask;
+            lit/=1+peak*(.18+.28*nearBody);
             float fresnel=.15+.85*pow(saturate(1-abs(dot(normalize(pos),n))),3);
             return lerp(base,lit,fade*fresnel*Vignette*(.33+.67*saturate(HighlightLevel(lit)*2)));
         }
