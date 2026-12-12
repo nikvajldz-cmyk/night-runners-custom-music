@@ -75,6 +75,19 @@ internal readonly record struct TapeHudQuad(TapeHudPoint BottomLeft, TapeHudPoin
 internal sealed class TapeFrameSettings
 {
     internal const int ConstantCount = 44;
+    // Private world pass, excluded from the user-reorderable tape presets.
+    internal const TapeEffect WeatherPass = (TapeEffect)5;
+    internal static TapeFrameSettings Climate(int key)
+    {
+        var parameters=new float[TapePresets.Parameters.Length];
+        parameters[0]=(key&127)*.01f;
+        parameters[1]=(key&128)!=0?1:0;
+        parameters[2]=(key&256)!=0?1:0;
+        parameters[3]=((key>>9)&127)*.01f;
+        parameters[4]=((key>>16)&127)*.01f;
+        parameters[5]=((key>>23)&255)*.01f;
+        return new TapeFrameSettings(WeatherPass,parameters,0);
+    }
     private const int ParameterOffset = 4;
     private const int BottomVhsLinesOffset = 21;
     private const int PanelOffset = 24;

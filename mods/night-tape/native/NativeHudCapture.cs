@@ -9,6 +9,7 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.RenderGraphModule.Util;
 
 internal sealed class NativeHudCapture : IDisposable
 {
@@ -43,6 +44,51 @@ internal sealed class NativeHudCapture : IDisposable
     private bool reportedUiOver;
     private bool reportedTextures;
     private bool failed;
+    internal static volatile bool RainEnabled;
+    internal static readonly float[] RainData=new float[11];
+    private RTHandle depthTarget;
+    private nint depthPtr;
+    private bool depthReady,depthFailed,depthLogged;
+    internal static nint TakeDepth(){
+        var owner=Volatile.Read(ref active);
+        if(owner==null)return 0;
+        lock(owner.textureGate){
+            if(!owner.depthReady)return 0;
+            owner.depthReady=false;
+            if(owner.depthPtr!=0) Marshal.AddRef(owner.depthPtr);
+            return owner.depthPtr;
+        }
+    }
+    private void DropDepth(){
+        lock(textureGate){
+            depthReady=false;
+            if(depthPtr!=0)Marshal.Release(depthPtr);
+            depthPtr=0;
+        }
+        if(depthTarget!=null)RTHandles.Release(depthTarget);
+        depthTarget=null;
+    }
+    private void ExportDepth(RenderGraph graph,ContextContainer context,int w,int h){
+        lock(textureGate)depthReady=false;
+        if(!RainEnabled || depthFailed)return;
+        try{
+            var data=context.Get<UniversalResourceData>();
+            var depth=data.cameraDepthTexture;
+            if(!depth.IsValid())depth=data.activeDepthTexture;
+            if(!depth.IsValid())return;
+            var desc=graph.GetTextureDesc(ref depth);
+            if(desc.width<64 || desc.height<64)return;
+            if(depthTarget==null || depthTarget.rt.width!=w || depthTarget.rt.height!=h || !depthTarget.rt.IsCreated()){
+                DropDepth();
+                depthTarget=Allocate(w,h,(GraphicsFormat)GraphicsFormat.R32_SFloat,"Rain depth");
+                depthPtr=GetTexture(depthTarget);
+            }
+            var dst=graph.ImportTexture(depthTarget,new ImportResourceParams());
+            UnityEngine.Rendering.RenderGraphModule.Util.RenderGraphUtils.AddBlitPass(graph,depth,dst,new Vector2(1,1),new Vector2(0,0),passName:"Rain depth export");
+            lock(textureGate)depthReady=depthPtr!=0;
+            if(!depthLogged){depthLogged=true;log.LogInfo($"Rain depth {desc.name} {desc.width}x{desc.height} -> {w}x{h} ptr={depthPtr!=0}");}
+        }catch(Exception e){depthFailed=true;log.LogWarning("Rain SSR disabled: "+e.Message);}
+    }
 
     internal NativeHudCapture(ManualLogSource log)
     {
@@ -114,7 +160,7 @@ internal sealed class NativeHudCapture : IDisposable
 
     private void BeginFrame(ScreenCompositeFeature.CompositePass compositor, RenderGraph graph, ContextContainer context)
     {
-        if (!requested || failed || SystemInfo.graphicsDeviceType != (GraphicsDeviceType)GraphicsDeviceType.Direct3D11)
+        if ((!requested && !RainEnabled) || failed || SystemInfo.graphicsDeviceType != (GraphicsDeviceType)GraphicsDeviceType.Direct3D11)
             return;
 
         try
@@ -137,7 +183,9 @@ internal sealed class NativeHudCapture : IDisposable
             var scene = graph.GetTextureDesc(ref source);
             bool scaled = compositor.Windowed || scene.width < screenWidth || scene.height < screenHeight;
             Rect viewport = scaled || compositor.UiLater ? compositor.Window : default;
+            if(!requested){ExportDepth(graph,context,screenWidth,screenHeight);return;}
             EnsureTargets(screenWidth, screenHeight);
+            ExportDepth(graph,context,screenWidth,screenHeight);
             var clear = new ImportResourceParams { clearOnFirstUse = true, clearColor = Color.clear };
             var worldDestination = graph.ImportTexture(worldTarget, clear);
             hudDestination = graph.ImportTexture(hudTarget, clear);
@@ -285,6 +333,7 @@ internal sealed class NativeHudCapture : IDisposable
 
     private void ReleaseTargets()
     {
+        DropDepth();
         captureGraph = 0;
         nint world;
         nint hud;

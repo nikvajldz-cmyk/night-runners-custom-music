@@ -477,11 +477,164 @@ float3 FinishCamcorder(float2 uv, float3 color, float3 original)
     return exposed + float3(1.0, 0.91, 0.79) * (haloStrength * halo);
 }
 
+float2 WeatherSeed(float2 id)
+{
+    float3 q=frac(id.xyx*float3(.1031,.103,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return frac((q.xx+q.yz)*q.zy);
+}
+
+float3 LensWater(float2 coord, float scale, float time)
+{
+    float2 tile=coord*scale;
+    float2 id=floor(tile);
+    float2 rand=WeatherSeed(id);
+    float age=frac(time*(.09+.18*rand.y)+rand.x);
+    float2 d=frac(tile)-.5-(rand-.5)*.57;
+    d.y-=.12*(age*age-.5);
+    d.x+=.018*sin(rand.y*59.+age*4.);
+    d/=float2(.055,.078)*(.4+rand.x);
+    float r=dot(d,d);
+    float weight=(1.-smoothstep(.68,1.,r))*smoothstep(0,.1,age)*(1.-smoothstep(.69,1.,age));
+    return float3(d*weight,weight);
+}
+
+
+
+// Weather uses t2 for the reversed-Z copy. HUD mattes bind only in the composite pass.
+float EyeZ(float2 uv)
+{
+    uv.y=1-uv.y;
+    float raw=HudBlackMatte.Load(int3(clamp(uv*Screen.xy,0,Screen.xy-1),0)).r;
+    return LineJitter/max(.000001,raw+(1-raw)*LineJitter/TrackingStrength);
+}
+float3 EyePos(float2 uv,float2 scale)
+{
+    return float3((uv-.5)*scale,1)*EyeZ(uv);
+}
+float3 WetRoad(float2 uv,float3 base)
+{
+    float2 scale=SignalWear*float2(2*Screen.x/Screen.y,-2);
+    float3 pos=EyePos(uv,scale);
+    if(pos.z<1.6 || pos.z>95)return base;
+    float2 dx=float2(2/Screen.x,0),dy=float2(0,2/Screen.y);
+    float3 right=EyePos(uv+dx,scale)-pos,left=pos-EyePos(uv-dx,scale);
+    float3 down=EyePos(uv+dy,scale)-pos,up=pos-EyePos(uv-dy,scale);
+    float3 n=normalize(cross(abs(right.z)<abs(left.z)?right:left,abs(down.z)<abs(up.z)?down:up));
+    float3 vertical=WorldHudLeft.xyz;
+    float incline=abs(dot(n,vertical));
+    if(!(incline>.89) || dot(pos,vertical)>-.16)return base;
+    float3 dir=reflect(normalize(pos),n);
+    if(dir.z<.05 || dot(dir,vertical)<.015)return base;
+    float last=.08;
+    float noise=WeatherSeed(floor(uv*Screen.xy*.5)).x;
+    [loop] for(int k=1;k<=int(TapeStrength);k++)
+    {
+        float a=(k-.35*noise)/TapeStrength;
+        float dist=.1+3*a+55*a*a*a;
+        float3 p=pos+dir*dist;
+        float2 s=.5+p.xy/(scale*p.z);
+        if(any(s<.003)||any(s>.997))break;
+        float dz=p.z-EyeZ(s);
+        if(dz>0 && dz<dist-last+.45){
+            [unroll] for(int b=0;b<4;b++){
+                float mid=(last+dist)*.5;
+                p=pos+dir*mid;
+                s=.5+p.xy/(scale*p.z);
+                if(p.z>EyeZ(s))dist=mid;else last=mid;
+            }
+            if(abs(p.z-EyeZ(s))>.6)break;
+            float2 edge=min(s,1-s);
+            float fade=saturate(min(edge.x,edge.y)*12)*smoothstep(.89,.99,incline);
+            float2 blur=float2(.00045,.0018)*(1+dist*.09);
+            float3 lit=ReadScene(s).rgb*.5+.25*(ReadScene(s+blur).rgb+ReadScene(s-blur).rgb);
+            float fresnel=.15+.85*pow(saturate(1-abs(dot(normalize(pos),n))),3);
+            return lerp(base,lit,fade*fresnel*Vignette*(.33+.67*saturate(HighlightLevel(lit)*2)));
+        }
+        last=dist;
+    }
+    return base;
+}
+// Each arm clears only the annular sector it has actually traversed.
+float3 Sweep(float2 uv,float pivot,float reach)
+{
+    float2 p=(uv-float2(pivot,.693))*float2(Screen.x/Screen.y,-1);
+    float angle=atan2(p.y,p.x+.00001);
+    float phase=WorldHudLeft.w;
+    float t=.5-.5*cos(6.283185*phase);
+    float a=.055+1.46*t;
+    float2 axis=float2(cos(a),sin(a));
+    float r=length(p);
+    float inside=smoothstep(.096,.12,r)*(1-smoothstep(reach-.012,reach,r));
+    float f=saturate((angle-.055)/1.46);
+    float when=acos(clamp(1-2*f,-1,1))/6.283185;
+    float age=frac(phase-(phase>=1-when?1-when:when))/max(.001,Softness);
+    float clear=inside*step(.055,angle)*step(angle,1.515)*exp(-age*1.65);
+    float across=abs(dot(p,float2(-axis.y,axis.x)));
+    float along=dot(p,axis);
+    float rubber=(1-smoothstep(.003,.0046,across))*step(.125,along);
+    float arm=1-smoothstep(.002,.0035,abs(dot(p,float2(-axis.y,axis.x))-.011*sin(12*along)));
+    float blade=max(rubber,arm*step(along,.26))*step(0,along)*step(r,reach);
+    float trace=clear*ChromaBleed*(.5+.5*sin(r*520));
+    return float3(clear,blade,trace);
+}
+float3 WeatherOptics(float2 uv,float3 rgb,float time)
+{
+    bool ice=Exposure>.5;
+    bool cabin=Contrast>.5;
+    float2 aspect=float2(Screen.x/Screen.y,1);
+    float2 coord=(uv-.5)*aspect;
+    float2 border=abs(uv-.5)*2;
+    // Winter has no lens overlay.
+    float strength=EffectStrength;
+    float lens=Saturation*strength;
+    float haze=strength*(.35+.65*ColorTemperature);
+    float3 light=0;
+    [unroll] for(int i=0;i<8;i++)
+    {
+        float a=i*2.399963;
+        float2 offset=float2(cos(a),sin(a))*(.002+.00165*i)/aspect;
+        float3 c=ReadScene(uv+offset).rgb;
+        light+=c*smoothstep(.43,1.,HighlightLevel(c));
+    }
+    light*=.125;
+    float3 tone=ice?float3(.77,.86,1.):float3(.67,.83,.88);
+    float3 base=rgb*lerp(1.,ice?float3(.96,.99,1.04):float3(.89,.95,.98),strength);
+    base+=light*tone*haze*.36*HighlightProtection;
+    float horizon=1.-smoothstep(.06,.39,abs(uv.y-.44));
+    base+=tone*horizon*(1-saturate(Luma(base)))*haze*(ice?.042:.016);
+    if(ice) return base;
+    float mask=cabin ? smoothstep(.06,.19,uv.y)*(1-smoothstep(.62,.79,uv.y))*
+        (1-smoothstep(.65,.94,border.x)) : .42;
+    [branch] if(Vignette>0)base=WetRoad(uv,base);
+    float3 sweep=0;
+    float glass=1;
+    if(cabin){
+        glass=StudioPanel.x>0?smoothstep(1.2,1.55,EyeZ(uv)):smoothstep(.15,.23,uv.y)*(1-smoothstep(.6,.67,uv.y))*(1-smoothstep(.57,.72,border.x));
+        mask*=glass;
+    }
+    [branch] if(cabin && Softness>0){
+        sweep=max(Sweep(uv,.20,.455),Sweep(uv,.465,.47))*glass;
+        mask*=1-sweep.x;
+    }
+    float3 bead=LensWater(coord,13.,time)+.62*LensWater(coord+3.1,29.,time*1.6);
+    float amount=saturate(bead.z)*mask*lens;
+    [branch] if(amount>.001)
+    {
+        float3 refracted=ReadScene(uv-bead.xy*.029/aspect).rgb;
+        float rim=saturate(dot(bead.xy,float2(-.45,-.91)));
+        float shine=pow(rim,4)*(.16+.84*HighlightLevel(refracted+light));
+        base=lerp(base,refracted*.85+shine+light*.37,amount);
+    }
+    base+=sweep.z*lens*(.011+.12*light);
+    return lerp(base,float3(.018,.021,.024),sweep.y*.94);
+}
+
 float4 PSMain(FullscreenOutput input) : SV_Target
 {
     float2 uv = input.UV;
     float4 original = ReadScene(uv);
-    if (EffectStrength <= 0.0) return original;
+    if (EffectStrength <= 0.0 && EffectKind!=5.0) return original;
 
     bool panelVisible = all(Panel.zw > Panel.xy);
     if (panelVisible && all(uv >= Panel.xy) && all(uv <= Panel.zw))
@@ -489,6 +642,8 @@ float4 PSMain(FullscreenOutput input) : SV_Target
 
     float2 pixel = rcp(max(Screen.xy, 1.0));
     float time = max(Screen.z, 0.0);
+    [branch]
+    if (EffectKind == 5.0) return float4(saturate(WeatherOptics(uv,original.rgb,time)),original.a);
     [branch]
     if (EffectKind == NightTrip)
         return float4(lerp(original.rgb, ApplyNightTrip(uv, pixel, time), EffectStrength), original.a);

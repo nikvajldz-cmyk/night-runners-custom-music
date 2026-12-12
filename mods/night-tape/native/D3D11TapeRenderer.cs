@@ -512,6 +512,36 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
         private ID3D11ShaderResourceView* hudBlackView;
         private ID3D11ShaderResourceView* hudWhiteView;
         private ID3D11ShaderResourceView* worldView;
+        private ID3D11ShaderResourceView* rainView;
+        private nint rainTexture;
+        private void BindRain(Span<float> constants,ID3D11ShaderResourceView** views){
+            var data=NativeHudCapture.RainData;
+            lock(data){
+                data.AsSpan(0,7).CopyTo(constants[10..]);
+                data.AsSpan(7,4).CopyTo(constants[32..]);
+            }
+            nint ptr=NativeHudCapture.TakeDepth();
+            try{
+                if(ptr!=rainTexture){
+                    Release(ref rainView);
+                    rainTexture=ptr;
+                    if(ptr!=0){
+                        var texture=(ID3D11Texture2D*)ptr;
+                        D3D11_TEXTURE2D_DESC desc;
+                        texture->GetDesc(&desc);
+                        if(desc.Width==width && desc.Height==height && desc.SampleDesc.Count==1){
+                            var view=new D3D11_SHADER_RESOURCE_VIEW_DESC{Format=DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT,ViewDimension=D3D_SRV_DIMENSION.D3D_SRV_DIMENSION_TEXTURE2D};
+                            view.Texture2D.MipLevels=1;
+                            ID3D11ShaderResourceView* srv=null;
+                            if(!device->CreateShaderResourceView((ID3D11Resource*)texture,&view,&srv).FAILED)rainView=srv;
+                        }
+                    }
+                }
+                views[2]=rainView;
+                constants[40]=rainView==null?0:1;
+                if(rainView==null)constants[10]=0;
+            }finally{if(ptr!=0)Marshal.Release(ptr);}
+        }
         private nint hudBlackTexture;
         private nint hudWhiteTexture;
         private nint worldTexture;
@@ -803,6 +833,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
 
                     layer.WriteShaderConstants(elapsed, (int)width, (int)height, shaderSettings);
                     shaderSettings[3] = frameTime;
+                    if(layer.Effect==TapeFrameSettings.WeatherPass && shaderSettings[5]==0)BindRain(shaderSettings,views);
                     fixed (float* data = shaderSettings)
                         context->UpdateSubresource((ID3D11Resource*)constants, 0, null, data, 0, 0);
 
@@ -995,7 +1026,7 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
 
         private void GetLayerInputs(TapeEffect effect, out FrameCopy current, out FrameCopy previous)
         {
-            if (effect is TapeEffect.NightTrip or TapeEffect.Detail or TapeEffect.Camcorder)
+            if (effect is TapeEffect.NightTrip or TapeEffect.Detail or TapeEffect.Camcorder or TapeFrameSettings.WeatherPass)
             {
                 transientInput.EnsureCreated(device, copyDescription);
                 current = previous = transientInput;
@@ -1035,6 +1066,8 @@ internal sealed unsafe class D3D11TapeRenderer : IDisposable
             Release(ref constants);
             Release(ref rasterizer);
             Release(ref sampler);
+            Release(ref rainView);
+            rainTexture=0;
             Release(ref worldShader);
             Release(ref hudShader);
             Release(ref assembleShader);

@@ -24,7 +24,47 @@ internal sealed class NightTapeStudioPanel
     private static readonly string[] TripPresetNames = { "Оригинал", "Light", "Psychedelic", "Strong", "My Tape" };
     private static readonly string[] TabNames = { "Цвет и свет", "Лента", "Зерно" };
     private static readonly string[] CamcorderTabNames = { "Цвет и свет", "Лента", "Зерно", "Камера SD" };
-    private static readonly string[] DriveTabNames = { "Камера", "Графика игры" };
+    private static readonly string[] DriveTabNames = { "Камера", "Графика игры", "Погода" };
+    private static readonly string[] Seasons = { "Оригинал", "Дождь", "Зима" };
+    private static readonly Control[] WinterControls = {
+        new(null, "Снегопад", 0, 100, 5, "%"),
+        new(null, "Сугробы", 0, 100, 5, "%"),
+        new(null, "Снег на дороге", 0, 100, 5, "%"),
+        new(null, "Туман", 0, 100, 5, "%"),
+        new(null, "Убрать листву", 0, 100, 5, "%"),
+        new(null, "Скорость снегопада", 25, 200, 5, "%")
+    };
+    private static readonly Control[] RainControls = {
+        new(null, "Дождь", 0, 100, 5, "%"),
+        new(null, "Лужи", 0, 100, 5, "%"),
+        new(null, "Мокрый асфальт", 0, 100, 5, "%"),
+        new(null, "Туман", 0, 100, 5, "%"),
+        new(null, "Скорость капель", 75, 300, 5, "%"),
+        new(null, "Капли на стекле", 0, 100, 5, "%")
+    };
+    private static readonly Control[] Details = {
+        new(null,"Размер частиц",25,200,5,"%"),
+        new(null,"Яркость осадков",0,150,5,"%"),
+        new(null,"Боковой ветер",0,200,5,"%"),
+        new(null,"Шлейф за колёсами",0,150,5,"%"),
+        new(null,"Ореолы вокруг фар",0,150,5,"%"),
+        new(null,"Всплески на дороге",0,150,5,"%"),
+        new(null,"Блеск покрытия",0,100,5,"%"),
+        new(null,"Затемнение асфальта",0,100,5,"%")
+    };
+    private static readonly Control[] SnowDetails = Details[..5];
+    private static readonly Control[] Storm = {
+        new(null,"Отражения SSR",0,100,5,"%"),
+        new(null,"Шаги SSR",8,40,4,""),
+        new(null,"Дворники",0,120,5," /мин"),
+        new(null,"След щёток",0,100,5,"%"),
+        new(null,"Шум дождя",0,100,5,"%"),
+        new(null,"Стук по крыше",0,100,5,"%")
+    };
+    private int Pages=>Weather?.Mode==1?3:2;
+    private int weatherPage;
+    private int WeatherRow(int row)=>row+(weatherPage==0?0:weatherPage==1?6:14);
+    internal HarunaWeather Weather { get; set; }
     private static readonly string[] CockpitModes = { "Штатный", "Фикс. угол", "Смещение" };
     private static readonly int[] RenderScales = { 0, 50, 67, 75, 80, 90, 100 };
     private static readonly string[] RenderScaleNames = { "Из игры", "50%", "67%", "75%", "80%", "90%", "100%" };
@@ -159,7 +199,7 @@ internal sealed class NightTapeStudioPanel
 
     private bool HasTapeTabs => effect is TapeEffect.Camcorder or TapeEffect.Studio;
     private bool CanEdit => driveSelected
-        ? driveTab == 0 && DriveOptionsChanged != null
+        ? driveTab == 2 ? Weather?.Mode > 0 : driveTab == 0 && DriveOptionsChanged != null
         : (preset != TapePreset.Original || effect == TapeEffect.Detail) && SettingsChanged != null;
     private string[] PresetNames => effect == TapeEffect.NightTrip ? TripPresetNames : TapePresetNames;
     private string[] TapeTabs => effect == TapeEffect.Camcorder ? CamcorderTabNames : TabNames;
@@ -179,7 +219,12 @@ internal sealed class NightTapeStudioPanel
         }
     };
 
-    private Control[] DriveControls => driveTab == 0 ? (driveOptions.CockpitFovMode switch
+    private Control[] DriveControls => driveTab == 2 ? Weather?.Mode switch
+    {
+        1 => weatherPage==0?RainControls:weatherPage==1?Details:Storm,
+        2 => weatherPage==0?WinterControls:SnowDetails,
+        _ => Array.Empty<Control>()
+    } : driveTab == 0 ? (driveOptions.CockpitFovMode switch
     {
         1 => FixedCockpitControls,
         2 => OffsetCockpitControls,
@@ -301,11 +346,11 @@ internal sealed class NightTapeStudioPanel
             return false;
         }
 
-        float nominalHeight = BodyOffset + Math.Max(428f, SlidersTop + ActiveControls.Length * 32f + 30f);
-        scale = MathF.Min(Math.Clamp(height / 900f, .68f, 1.34f),
-            MathF.Min(width / 712f, height / (nominalHeight + 34f)));
+        float nominalHeight = BodyOffset + Math.Max(545f, SlidersTop + ActiveControls.Length * 36f + 48f);
+        scale = MathF.Min(Math.Clamp(height / 850f, .65f, 1.65f),
+            MathF.Min(width / 898f, height / (nominalHeight + 34f)));
         float margin = 17f * scale;
-        float panelWidth = 678f * scale;
+        float panelWidth = 864f * scale;
         panel = new Rect(width - margin - panelWidth, margin, panelWidth, nominalHeight * scale);
         return true;
     }
@@ -366,7 +411,8 @@ internal sealed class NightTapeStudioPanel
         for (int row = 0; row < controls.Length; row++)
             DrawSlider(settings, scale, row, controls[row], pointer);
 
-        string note = driveSelected ? (!driveOptions.Enabled ? "Drive View выключен." : string.Empty) :
+        string note = driveSelected && driveTab == 2 ? "Харуна  •  Сцепление и физика штатные" :
+            driveSelected ? (!driveOptions.Enabled ? "Drive View выключен." : string.Empty) :
             preset == TapePreset.Original ? "Оригинал выключает обработку этого эффекта." :
             !enabledEffects[(int)effect] ? "Изменение параметра включит эффект." :
             effect == TapeEffect.Detail ? string.Empty :
@@ -380,7 +426,7 @@ internal sealed class NightTapeStudioPanel
 
     private void DrawStackPresets(Rect panel, float scale, Vector2 pointer)
     {
-        Label(new Rect(panel.x + 17f * scale, panel.y + 60f * scale, 108f * scale, 26f * scale),
+        Label(new Rect(panel.x + 17f * scale, panel.y + 60f * scale, 136f * scale, 26f * scale),
             "Общий пресет", 14f * scale, Caption, strong: true);
         for (int i = 0; i < StackPresetNames.Length; i++)
         {
@@ -440,6 +486,25 @@ internal sealed class NightTapeStudioPanel
         {
             var area = DriveTabButton(settings, scale, i);
             Button(area, DriveTabNames[i], driveTab == i, Contains(area, pointer), scale);
+        }
+        if (driveTab == 2)
+        {
+            for (int i = 0; i < Seasons.Length; i++)
+            {
+                var area = Choice(settings, scale, 146f, i, Seasons.Length);
+                Button(area, Seasons[i], Weather?.Mode == i, Contains(area, pointer), scale);
+            }
+            if (Weather?.Mode>0)
+            {
+                for(int i=0;i<Pages;i++)
+                {
+                    var r=Choice(settings,scale,184f,i,Pages);
+                    Button(r,i==0?"Основные":i==1?"Свет и детали":"Стекло, SSR, звук",weatherPage==i,Contains(r,pointer),scale);
+                }
+            }
+            else Label(new Rect(settings.x,settings.y+188f*scale,settings.width,24f*scale),
+                "Выбери дождь или зиму для настройки погоды",15f*scale,Muted);
+            return;
         }
         if (driveTab == 0)
         {
@@ -651,6 +716,26 @@ internal sealed class NightTapeStudioPanel
             driveTab = i;
             return true;
         }
+        if (driveTab == 2)
+        {
+            for (int i = 0; i < Seasons.Length; i++)
+            {
+                if (!Contains(Choice(settings, scale, 146f, i, Seasons.Length), pointer)) continue;
+                ClearSliderFocus();
+                weatherPage=0;
+                Weather?.Select(i);
+                return true;
+            }
+            if(Weather?.Mode>0)
+                for(int i=0;i<Pages;i++)
+                {
+                    if(!Contains(Choice(settings,scale,184f,i,Pages),pointer))continue;
+                    ClearSliderFocus();
+                    weatherPage=i;
+                    return true;
+                }
+            return false;
+        }
         if (driveTab == 0)
         {
             for (int i = 0; i < CockpitModes.Length; i++)
@@ -728,6 +813,7 @@ internal sealed class NightTapeStudioPanel
     private float Read(Control control, int row)
     {
         if (!driveSelected) return control.Key is TapeParameter key ? options[key] : options.Extra;
+        if (driveTab == 2) return Weather.Read(WeatherRow(row));
         if (row != 0 || driveOptions.CockpitFovMode == 0) return driveOptions.ChaseOffset;
         return driveOptions.CockpitFovMode == 1 ? driveOptions.FixedCockpit : driveOptions.CockpitOffset;
     }
@@ -754,7 +840,9 @@ internal sealed class NightTapeStudioPanel
         float stepValue = Math.Clamp(control.Minimum + steps * control.Step, control.Minimum, control.Maximum);
         if (MathF.Abs(stepValue - Read(control, row)) <= control.Step * .01f) return;
         changedInGesture = true;
-        if (driveSelected)
+        if (driveSelected && driveTab == 2)
+            Weather.Adjust(WeatherRow(row), (int)stepValue);
+        else if (driveSelected)
         {
             var adjusted = row != 0 || driveOptions.CockpitFovMode == 0 ? driveOptions with { ChaseOffset = stepValue } :
                 driveOptions.CockpitFovMode == 1 ? driveOptions with { FixedCockpit = stepValue } :
@@ -785,33 +873,33 @@ internal sealed class NightTapeStudioPanel
 
     private static Rect StackPresetButton(Rect panel, float scale, int index)
     {
-        var row = new Rect(panel.x + 126f * scale, panel.y, panel.width - 143f * scale, panel.height);
+        var row = new Rect(panel.x + 158f * scale, panel.y, panel.width - 175f * scale, panel.height);
         return Choice(row, scale, 60f, index, StackPresetNames.Length);
     }
 
     private static Rect EffectRow(Rect panel, float scale, int index) =>
-        new(panel.x + 17f * scale, panel.y + (BodyOffset + 94f + index * 35f) * scale, 174f * scale, 31f * scale);
+        new(panel.x + 17f * scale, panel.y + (BodyOffset + 94f + index * 35f) * scale, 208f * scale, 31f * scale);
 
     private static Rect RowCheckbox(Rect row, float scale) => new(row.x, row.y, 29f * scale, row.height);
 
     private static Rect EffectCheckbox(Rect panel, float scale, int index) => RowCheckbox(EffectRow(panel, scale, index), scale);
 
     private static Rect EffectMoveButton(Rect panel, float scale, int direction) =>
-        new(panel.x + (direction < 0 ? 17f : 106f) * scale, panel.y + (BodyOffset + 274f) * scale, 85f * scale, 26f * scale);
+        new(panel.x + (direction < 0 ? 17f : 123f) * scale, panel.y + (BodyOffset + 274f) * scale, 102f * scale, 26f * scale);
 
     private static Rect DriveEffectRow(Rect panel, float scale) =>
-        new(panel.x + 17f * scale, panel.y + (BodyOffset + 310f) * scale, 174f * scale, 30f * scale);
+        new(panel.x + 17f * scale, panel.y + (BodyOffset + 310f) * scale, 208f * scale, 30f * scale);
 
     private static Rect DriveEffectCheckbox(Rect panel, float scale) => RowCheckbox(DriveEffectRow(panel, scale), scale);
 
     private static Rect ProtectHudButton(Rect panel, float scale) =>
-        new(panel.x + 17f * scale, panel.y + (BodyOffset + 353f) * scale, 174f * scale, 29f * scale);
+        new(panel.x + 17f * scale, panel.y + (BodyOffset + 353f) * scale, 208f * scale, 29f * scale);
 
     private static Rect BottomLinesButton(Rect panel, float scale) =>
-        new(panel.x + 17f * scale, panel.y + (BodyOffset + 384f) * scale, 174f * scale, 29f * scale);
+        new(panel.x + 17f * scale, panel.y + (BodyOffset + 384f) * scale, 208f * scale, 29f * scale);
 
     private static Rect SettingsColumn(Rect panel, float scale) =>
-        new(panel.x + 217f * scale, panel.y + BodyOffset * scale, panel.width - 234f * scale, panel.height - BodyOffset * scale);
+        new(panel.x + 251f * scale, panel.y + BodyOffset * scale, panel.width - 268f * scale, panel.height - BodyOffset * scale);
 
     private static Rect DriveTabButton(Rect settings, float scale, int index) =>
         Choice(settings, scale, 96f, index, DriveTabNames.Length);
@@ -820,7 +908,7 @@ internal sealed class NightTapeStudioPanel
         Choice(settings, scale, 165f, index, CockpitModes.Length);
 
     private static Rect DriveGearButton(Rect settings, float scale) =>
-        new(settings.x, settings.y + 302f * scale, settings.width, 28f * scale);
+        new(settings.x, settings.y + 322f * scale, settings.width, 28f * scale);
 
     private static Rect GraphicsLine(Rect settings, float scale, int row) =>
         new(settings.x, settings.y + (144f + row * 43f) * scale, settings.width, 28f * scale);
@@ -836,7 +924,7 @@ internal sealed class NightTapeStudioPanel
     }
 
     private Rect SliderTrack(Rect settings, float scale, int row) =>
-        new(settings.x + 154f * scale, settings.y + (SlidersTop + row * 32f) * scale, settings.width - 203f * scale, 5f * scale);
+        new(settings.x + 211f * scale, settings.y + (SlidersTop + row * 36f) * scale, settings.width - 282f * scale, 5f * scale);
 
     private static Rect SliderHit(Rect track, float scale) => new(track.x - 7f * scale, track.y - 11f * scale,
         track.width + 14f * scale, track.height + 22f * scale);
@@ -856,7 +944,9 @@ internal sealed class NightTapeStudioPanel
         var style = strong
             ? bold ??= new GUIStyle(GUI.skin.label) { fontStyle = (FontStyle)FontStyle.Bold }
             : normal ??= new GUIStyle(GUI.skin.label);
-        style.fontSize = Math.Max(9, (int)MathF.Round(size));
+        style.wordWrap=false;
+        style.clipping=(TextClipping)TextClipping.Clip;
+        style.fontSize = Math.Max(7, (int)MathF.Round(size));
         style.alignment = (TextAnchor)(centered ? TextAnchor.MiddleCenter : right ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
         GUI.color = color;
         GUI.Label(bounds, text, style);

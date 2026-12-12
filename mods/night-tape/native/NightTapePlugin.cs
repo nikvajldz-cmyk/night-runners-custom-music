@@ -12,13 +12,14 @@ using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using Il2CppInterop.Runtime.Attributes;
 using Il2CppInterop.Runtime.Injection;
+using PlanetJem.GameCamera;
 using PlanetJem.UI.Hints;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.0.7")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.2.4")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()
@@ -94,6 +95,7 @@ internal sealed class TapeStudioRuntime : IDisposable
     private TapeStackFrame published;
     private TapeStackPreset? stackPreset;
     private bool frameDirty = true;
+    private int climateKey;
     private bool roadScenePublished;
     private TapePanelBounds publishedBounds;
     private TapePanelBounds publishedPreview;
@@ -135,6 +137,7 @@ internal sealed class TapeStudioRuntime : IDisposable
             enabledEffects[(int)effect] = layer.Enabled;
         }
         driveView = new NativeDriveView(config, log);
+        panel.Weather = new HarunaWeather(config, log, () => dirty = true);
         UpdatePanel();
         panel.PresetSelected = Select;
         panel.SettingsChanged = Change;
@@ -161,6 +164,7 @@ internal sealed class TapeStudioRuntime : IDisposable
         if (disposed) return;
         if (!startAttempted && Time.frameCount >= 8) StartRenderer();
         driveView.Tick();
+        panel.Weather.Tick(panel.IsAdjusting);
 
         bool focused = Application.isFocused;
         if (Press(DeleteKey, ref deleteHeld, focused)) panel.Toggle();
@@ -355,7 +359,8 @@ internal sealed class TapeStudioRuntime : IDisposable
     private void PublishFrame()
     {
         var game = GodConstant.Instance;
-        bool sceneReady = CanRenderScene(game);
+        var blockedBy = PresentationBlock(game);
+        bool sceneReady = blockedBy == null;
         bool roadScene = sceneReady && IsRoadScene(game);
         bool garagePreview = sceneReady && panel.IsOpen &&
             (int)game.scene_currentType == GodConstant.Scene_currentType.GARAGE &&
@@ -364,12 +369,14 @@ internal sealed class TapeStudioRuntime : IDisposable
         var bounds = panel.TryGetPanelRectNormalized(out var rectangle) ? Bounds(rectangle) : default;
         var preview = garagePreview && panel.TryGetPreviewRectNormalized(out var previewRect) ? Bounds(previewRect) : default;
         var gear = roadScene && protectHudEntry.Value && driveView.TryGetGearBoundsNormalized(out var gearRect) ? Bounds(gearRect) : default;
+        int climate=roadScene ? panel.Weather?.ClimateKey ?? 0 : 0;
+        if (climate!=climateKey) {climateKey=climate; frameDirty=true;}
         if (!frameDirty && roadScenePublished == roadScene && publishedBounds.Equals(bounds) &&
             publishedPreview.Equals(preview) && publishedGear.Equals(gear)) return;
         frameDirty = false;
         if (roadScenePublished != roadScene && rendererInstalled)
             log.LogInfo(roadScene ? "Night Tape Studio resumed the road effect." :
-                "Night Tape Studio suspended the road effect for the native game interface or a transition.");
+                $"Night Tape Studio suspended the road effect ({blockedBy ?? "leaving the road scene"}).");
         roadScenePublished = roadScene;
         publishedBounds = bounds;
         publishedPreview = preview;
@@ -382,7 +389,8 @@ internal sealed class TapeStudioRuntime : IDisposable
             return;
         }
 
-        var active = new List<TapeFrameSettings>(layers.Length);
+        var active = new List<TapeFrameSettings>(layers.Length+1);
+        if(climateKey!=0) active.Add(TapeFrameSettings.Climate(climateKey).WithPanel(bounds));
         foreach (var effect in effectOrder)
         {
             var layer = layers[(int)effect];
@@ -410,15 +418,16 @@ internal sealed class TapeStudioRuntime : IDisposable
             projected, current.PreviewBounds));
     }
 
-    private static bool CanRenderScene(GodConstant game)
+    private string PresentationBlock(GodConstant game)
     {
-        if (!game || game.quittingGame || game.gameIsPaused || game.cinematic_playing || game.loading_StayInLoadingScreen)
-            return false;
+        if (!game || game.quittingGame) return "game unavailable";
+        if (game.gameIsPaused) return "pause menu";
+        if (game.loading_StayInLoadingScreen) return "loading screen";
 
         var dashboard = game.UI_Data;
         // uiLoadingScreen can stay true after an actual garage-to-road load.
         if (dashboard && dashboard.uiLoadingScreen && (dashboard.loading_fadingToBlack || dashboard.loading_screenIsBlack))
-            return false;
+            return "loading fade";
         if (dashboard)
         {
             var loadingClock = dashboard.loading_tickingClockText_parent;
@@ -426,17 +435,47 @@ internal sealed class TapeStudioRuntime : IDisposable
             // These overlays can survive the road scene switch and finish fading later.
             if ((loadingClock && loadingClock.activeInHierarchy) ||
                 (dawnNotice && dawnNotice.gameObject.activeInHierarchy))
-                return false;
+                return "loading clock or dawn notice";
         }
-        return true;
+
+        // A stock garage exit can leave the cinematic flag set well into normal driving.
+        if (game.cinematic_playing && !IsParking(game) && !(IsRoadScene(game) && HasDrivingView(game)))
+            return "cinematic view";
+        return null;
+    }
+
+    private bool HasDrivingView(GodConstant game)
+    {
+        var camera = DrivingCamera.Current;
+        if (!camera || !camera.isActiveAndEnabled || camera.UpdatesSuspended || camera.cinematicViewForced_ ||
+            CameraSystem.cutHolds_ != 0)
+            return false;
+
+        var car = camera.PlayerCar;
+        if (!car || car != game.playerCar || (!car.canControl && driverOwned != car)) return false;
+
+        var view = camera.worldView_;
+        var applied = CameraSystem.instance_?.appliedView_;
+        return view != null && applied != null && view.Pointer == applied.Pointer &&
+               !applied.HoldFrame && !applied.HasFixedPose;
+    }
+
+    internal static bool IsParking(GodConstant game)
+    {
+        var world=game.floatingPoint_drivingScene;
+        if(!world || world.leavingMeetspot) return false;
+        int scene=(int)game.scene_currentType;
+        // A meet uses its own camera and can keep the driving transition flag set.
+        return scene==GodConstant.Scene_currentType.MEETSPOT ||
+            (scene==GodConstant.Scene_currentType.FREEROAM && world.IsInMeetspot);
     }
 
     private static bool IsRoadScene(GodConstant game)
     {
-        if ((int)game.scene_currentType is not (GodConstant.Scene_currentType.FREEROAM or GodConstant.Scene_currentType.MEETSPOT))
-            return false;
-        var world = game.floatingPoint_drivingScene;
-        return world && !world.player_changeScene;
+        if(IsParking(game)) return true;
+        var world=game.floatingPoint_drivingScene;
+        return (int)game.scene_currentType==GodConstant.Scene_currentType.FREEROAM &&
+            world && !world.player_changeScene;
     }
 
     private static TapePanelBounds Bounds(Rect rect) => new(rect.xMin, rect.yMin, rect.xMax, rect.yMax);
@@ -499,6 +538,7 @@ internal sealed class TapeStudioRuntime : IDisposable
         hudCapture?.Dispose();
         worldHud?.Dispose();
         driveView.Dispose();
+        panel.Weather.Dispose();
     }
 
 

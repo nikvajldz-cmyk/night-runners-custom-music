@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>NR.NightTapeStudio</AssemblyName>
-    <Version>2.0.7</Version>
+    <Version>2.2.4</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
@@ -23,6 +23,11 @@
     <Reference Include="$(Interop)\Il2Cppmscorlib.dll" Private="false" />
     <Reference Include="$(Interop)\Assembly-CSharp.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.VehiclesModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.ScriptingModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.ManagedKernelModule.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.IMGUIModule.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(Interop)\UnityEngine.UICommonModule.dll" Private="false" />
