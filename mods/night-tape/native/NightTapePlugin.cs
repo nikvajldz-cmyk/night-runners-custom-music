@@ -19,7 +19,7 @@ using UnityEngine.Rendering;
 
 [assembly: SupportedOSPlatform("windows6.1")]
 
-[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.2.5")]
+[BepInPlugin("nr.nighttape.studio", "Night Tape Studio (BepInEx)", "2.2.8")]
 public sealed class NightTapePlugin : BasePlugin
 {
     public override void Load()

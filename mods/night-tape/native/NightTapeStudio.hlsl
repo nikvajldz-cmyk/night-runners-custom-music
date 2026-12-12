@@ -527,7 +527,23 @@ float3 WetRoad(float2 uv,float3 base)
 {
     float2 scale=SignalWear*float2(2*Screen.x/Screen.y,-2);
     float3 pos=EyePos(uv,scale);
-    if(pos.z<1.6 || pos.z>95)return base;
+    if(pos.z<.4 || pos.z>95)return base;
+    // Local contact shade under the rear bumper. Use the actual plate and
+    // road plane, independent of neon colour and screen resolution.
+    float roadHeight=dot(pos,WorldHudRight.xyz)-WorldHudRight.w;
+    float planeValid=dot(WorldHudRight.xyz,WorldHudRight.xyz);
+    if(RearPlate.w>.5 && planeValid>.5 && roadHeight>.045 && roadHeight<.56){
+        float3 relative=pos-RearPlate.xyz;
+        float below=-dot(relative,WorldHudRight.xyz);
+        float longitudinal=abs(dot(relative,VehicleAxis.xyz));
+        float shade=smoothstep(.03,.105,below)*(1-smoothstep(.25,.55,longitudinal))
+                    *(1-smoothstep(.81,1.04,length(relative)))
+                    *smoothstep(.045,.095,roadHeight)*(1-smoothstep(.37,.56,roadHeight));
+        float peakShade=max(base.r,max(base.g,base.b));
+        shade*=1-smoothstep(.26,.46,peakShade);
+        if(shade>0) return base*(1-.69*shade*Vignette);
+    }
+    if(pos.z<1.6)return base;
     float2 dx=float2(2/Screen.x,0),dy=float2(0,2/Screen.y);
     float3 right=EyePos(uv+dx,scale)-pos,left=pos-EyePos(uv-dx,scale);
     float3 down=EyePos(uv+dy,scale)-pos,up=pos-EyePos(uv-dy,scale);
@@ -539,23 +555,28 @@ float3 WetRoad(float2 uv,float3 base)
     float3 flatAxis=VehicleAxis.xyz-vertical*dot(VehicleAxis.xyz,vertical);
     float3 along=flatAxis*rsqrt(max(.001,dot(flatAxis,flatAxis)));
     float2 local=float2(dot(delta,cross(vertical,along)),dot(delta,along));
-    float high=dot(delta,vertical);
-    float2 edgeDistance=max(0,abs(local)-float2(.76,1.87));
+    // c9 is the camera-space asphalt plane in the weather pass.
+    float heightError=abs(roadHeight);
+    float ground=(1-smoothstep(.026,.068,heightError))*smoothstep(.95,.995,abs(dot(n,WorldHudRight.xyz)));
     float nearCar=VehicleCenter.w*(1-smoothstep(2.2,5.5,length(local)));
-    if(nearCar>0 && ExteriorLight.w>0 && high<.12 && high>-1.6){
+    if(nearCar>0 && planeValid>.5 && abs(local.x)<1.12 && abs(local.y)<2.65 &&
+       (ground<=0 || roadHeight>.045))return base;
+    if(nearCar>0 && ExteriorLight.w>0 && ground>0){
         float3 hue=ExteriorLight.rgb/max(.001,max(ExteriorLight.r,max(ExteriorLight.g,ExteriorLight.b)));
-        float2 spread=edgeDistance/float2(.58,1.13);
-        float footprint=exp2(-1.65*dot(spread,spread));
+        // Independent, tapered light strips under the sills and bumpers.
+        float rear=RearPlate.w>.5 ? clamp(dot(VehicleCenter.xyz-RearPlate.xyz,along),1.65,2.52) : 2.12;
+        float x=abs(local.x);
+        float endDist=local.y<0 ? rear : 2.05;
+        float y=abs(local.y);
+        float sideDist=(x-.765)/.305;
+        float side=exp2(-1.6*sideDist*sideDist)*(1-smoothstep(endDist-.92,endDist-.07,y));
+        float barDist=(y-endDist+.105)/.39;
+        float bar=exp2(-1.6*barDist*barDist)*(1-smoothstep(.35,1.02,x));
+        float footprint=(side+bar-side*bar)*(1-smoothstep(1.04,1.32,x))*
+                        (1-smoothstep(endDist+.22,endDist+.52,y));
         float energy=ExteriorLight.w/(ExteriorLight.w+6);
-        // Compress the single point glint only on the ground around the player.
-        float peak=max(base.r,max(base.g,base.b));
-        float3 chroma=base/max(.001,peak);
-        float match=1-smoothstep(.35,1.12,length(chroma-hue));
-        float centerGlint=(1-smoothstep(.18,.44,abs(local.x)))*(1-smoothstep(.8,1.55,abs(local.y+2.55)));
-        float hot=nearCar*max(match,centerGlint)*smoothstep(.085,.24,peak)*Vignette;
-        base*=lerp(1.,.075/max(.075,peak),hot);
         float grain=WeatherSeed(floor(local*75)).x;
-        float falloff=footprint*nearCar*smoothstep(.89,.99,incline);
+        float falloff=ground*footprint*nearCar*smoothstep(.89,.99,incline);
         base+=lerp(hue,hue*hue,.63)*falloff*energy*Vignette*(.14+.205*VehicleAxis.w)*(.76+.24*grain)*(1-saturate(base));
     }
     float3 dir=reflect(normalize(pos),n);

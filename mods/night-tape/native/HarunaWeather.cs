@@ -423,6 +423,7 @@ internal sealed partial class HarunaWeather : IDisposable
         Quiet();
         rainBed=roofBed=null;
         NativeHudCapture.RainEnabled=false;
+        RestoreNeon();
         ResetCameraDepth();
         if (landscape) landscape.SetActive(false);
         if (anchor) anchor.gameObject.SetActive(false);
