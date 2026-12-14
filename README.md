@@ -2,7 +2,16 @@
 
 Моды для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. В некоторых раздачах папка сборки названа **3.3.1.2**, в данных игры версия записана как **3.3.12**.
 
-[Обновление Night Tape Studio 2.2.8 с отражением неона](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.8) · [Общий пак с Night Tape Studio 2.2.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.4) · [Инструкция для общего пака](docs/all-mods/README-RU.txt) · [Отдельные моды для 3.3.12](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12) · [Архив модов для 3.3.8](https://github.com/nikvajldz-cmyk/night-runners-custom-music/tree/d765fd2980e8ddc7551438f73f91200f21351902)
+**[Скачать Night Tape Studio 2.2.8 с BepInEx и готовым interop · 65,6 МиБ](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.8/NR-3.3.12-NightTape-2.2.8-Weather-BepInEx.zip)**
+
+В комплекте Night Tape Classic, Night Tape Studio, Camcorder, Night Trip, резкость, Drive View, дождь и зима. Только для **Private Alpha 3.3.12, Windows x64, Direct3D 11 SDR**. Остальные игровые моды в этот ZIP не входят.
+
+1. Закройте игру. Если уже есть моды, сохраните копию загрузчика и папки BepInEx.
+2. Для чистой установки распакуйте полный ZIP рядом с **NIGHT-RUNNERS PRIVATE ALPHA.exe**. Генерировать interop и устанавливать отдельный ReShade не нужно.
+3. Если BepInEx с interop уже работает, [скачайте только плагин](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.8/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.2.8.zip) и замените NR.NightTapeStudio.dll. Оставьте одну копию плагина и отключите отдельный NightRain.
+4. На Харуне откройте **Delete → Drive View → Погода** и выберите «Дождь» или «Зима». Для мокрых отражений неона включите подсветку машины и выставьте влажность дороги и «Отражения SSR» выше нуля.
+
+[Релиз Night Tape Studio 2.2.8 с отражением неона](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.8) · [Общий пак с Night Tape Studio 2.2.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.4) · [Инструкция для общего пака](docs/all-mods/README-RU.txt) · [Отдельные моды для 3.3.12](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12) · [Архив модов для 3.3.8](https://github.com/nikvajldz-cmyk/night-runners-custom-music/tree/d765fd2980e8ddc7551438f73f91200f21351902)
 
 | Мод | Что меняет | Инструкция |
 | --- | --- | --- |
