@@ -1,6 +1,8 @@
-## NR 3.4.7 · [Скачать RC1](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr347-rc1)
+# bein_pack — моды для NIGHT-RUNNERS
 
-# NIGHT-RUNNERS Private Alpha 3.4.7 • набор плагинов RC1
+## NR 3.4.7 · [Скачать RC1](https://github.com/nikvajldz-cmyk/bein_pack/releases/tag/nr347-rc1)
+
+## Набор плагинов для Private Alpha 3.4.7
 
 Для Windows x64 и работающего BepInEx 6 IL2CPP с interop от 3.4.7. Загрузчик, карта, музыка и игра не входят. Закройте игру, сохраните копию BepInEx и профиля. Выберите нужные DLL из архива и перенесите в BepInEx/plugins. Удалите из активной папки прежние версии того же мода. Для отката верните прежний каталог. Начинайте с отдельной копии игры.
 
@@ -24,20 +26,20 @@
 
 ## Архив предыдущих версий
 
-# Моды для NIGHT-RUNNERS 3.3.12
+### Моды для NIGHT-RUNNERS 3.3.12
 
 Моды для **NIGHT-RUNNERS Private Alpha 3.3.12** на Windows x64. В некоторых раздачах папка сборки названа **3.3.1.2**, в данных игры версия записана как **3.3.12**.
 
-**[Скачать Night Tape Studio 2.2.8 с BepInEx и готовым interop · 65,6 МиБ](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.8/NR-3.3.12-NightTape-2.2.8-Weather-BepInEx.zip)**
+**[Скачать Night Tape Studio 2.2.8 с BepInEx и готовым interop · 65,6 МиБ](https://github.com/nikvajldz-cmyk/bein_pack/releases/download/nr-3.3.12-tape-2.2.8/NR-3.3.12-NightTape-2.2.8-Weather-BepInEx.zip)**
 
 В комплекте Night Tape Classic, Night Tape Studio, Camcorder, Night Trip, резкость, Drive View, дождь и зима. Только для **Private Alpha 3.3.12, Windows x64, Direct3D 11 SDR**. Остальные игровые моды в этот ZIP не входят.
 
 1. Закройте игру. Если уже есть моды, сохраните копию загрузчика и папки BepInEx.
 2. Для чистой установки распакуйте полный ZIP рядом с **NIGHT-RUNNERS PRIVATE ALPHA.exe**. Генерировать interop и устанавливать отдельный ReShade не нужно.
-3. Если BepInEx с interop уже работает, [скачайте только плагин](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12-tape-2.2.8/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.2.8.zip) и замените NR.NightTapeStudio.dll. Оставьте одну копию плагина и отключите отдельный NightRain.
+3. Если BepInEx с interop уже работает, [скачайте только плагин](https://github.com/nikvajldz-cmyk/bein_pack/releases/download/nr-3.3.12-tape-2.2.8/NIGHT-RUNNERS-3.3.12-Night-Tape-Studio-BepInEx-2.2.8.zip) и замените NR.NightTapeStudio.dll. Оставьте одну копию плагина и отключите отдельный NightRain.
 4. На Харуне откройте **Delete → Drive View → Погода** и выберите «Дождь» или «Зима». Для мокрых отражений неона включите подсветку машины и выставьте влажность дороги и «Отражения SSR» выше нуля.
 
-[Релиз Night Tape Studio 2.2.8 с отражением неона](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.8) · [Общий пак с Night Tape Studio 2.2.4](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12-tape-2.2.4) · [Инструкция для общего пака](docs/all-mods/README-RU.txt) · [Отдельные моды для 3.3.12](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/tag/nr-3.3.12) · [Архив модов для 3.3.8](https://github.com/nikvajldz-cmyk/night-runners-custom-music/tree/d765fd2980e8ddc7551438f73f91200f21351902)
+[Релиз Night Tape Studio 2.2.8 с отражением неона](https://github.com/nikvajldz-cmyk/bein_pack/releases/tag/nr-3.3.12-tape-2.2.8) · [Общий пак с Night Tape Studio 2.2.4](https://github.com/nikvajldz-cmyk/bein_pack/releases/tag/nr-3.3.12-tape-2.2.4) · [Инструкция для общего пака](docs/all-mods/README-RU.txt) · [Отдельные моды для 3.3.12](https://github.com/nikvajldz-cmyk/bein_pack/releases/tag/nr-3.3.12) · [Архив модов для 3.3.8](https://github.com/nikvajldz-cmyk/bein_pack/tree/d765fd2980e8ddc7551438f73f91200f21351902)
 
 | Мод | Что меняет | Инструкция |
 | --- | --- | --- |
@@ -57,7 +59,7 @@
 
 Для общей установки распакуйте ZIP рядом с EXE и следуйте `README-RU.txt`. Пак включает BepInEx и скрипт подготовки interop из собственной копии игры. Для установки отдельных модов используйте шаги ниже.
 
-1. Распакуйте **BepInEx IL2CPP x64 для 3.3.12** в каталог игры и подготовьте interop из своей копии по инструкции в архиве. Для подготовки нужен .NET 10 SDK. Metadata v111 использовалась и в 3.3.8, а interop для 3.3.12 генерируется заново. [Скачать BepInEx](https://github.com/nikvajldz-cmyk/night-runners-custom-music/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-BepInEx-6-IL2CPP-x64.zip)
+1. Распакуйте **BepInEx IL2CPP x64 для 3.3.12** в каталог игры и подготовьте interop из своей копии по инструкции в архиве. Для подготовки нужен .NET 10 SDK. Metadata v111 использовалась и в 3.3.8, а interop для 3.3.12 генерируется заново. [Скачать BepInEx](https://github.com/nikvajldz-cmyk/bein_pack/releases/download/nr-3.3.12/NIGHT-RUNNERS-3.3.12-BepInEx-6-IL2CPP-x64.zip)
 2. Закройте игру и распакуйте выбранные плагины в папку с `NIGHT-RUNNERS PRIVATE ALPHA.exe`. Сохраните свои пресеты и конфиги, если хотите перенести настройки.
 3. Выберите один профиль Render Optimizer. Оба используют одну DLL и включают Game Logic Optimizer. Отдельный Game Logic можно использовать самостоятельно.
 4. Для **Night Tape Studio 2.2.8** запустите игру через Direct3D 11. Откройте **Delete → Drive View → Погода** и выберите дождь или зиму. Отключите отдельный NightRain, если он установлен.
