@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>NR.NightTapeStudio</AssemblyName>
+    <Version>2.3.6</Version>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);KOTO_RUNTIME</DefineConstants>
+    <Core>$(GameDir)\BepInEx\core</Core>
+    <Interop>$(GameDir)\BepInEx\interop</Interop>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NightTapeLab)' == 'true'">
+    <DefineConstants>$(DefineConstants);NIGHT_TAPE_LAB</DefineConstants>
+    <OutputPath>bin\$(Configuration)-lab\</OutputPath>
+    <IntermediateOutputPath>obj\$(Configuration)-lab\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Core)\0Harmony.dll" Private="false" />
+    <Reference Include="$(Core)\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Core)\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Core)\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Core)\TerraFX.Interop.Windows.dll" Private="false" />
+    <Reference Include="$(Core)\MonoMod.RuntimeDetour.dll" Private="false" />
+    <Reference Include="$(Interop)\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(Interop)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.VehiclesModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.ScriptingModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.ManagedKernelModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.UICommonModule.dll" Private="false" />
+    <Reference Include="$(Interop)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(Interop)\Unity.RenderPipelines.Core.Runtime.dll" Private="false" />
+    <Reference Include="$(Interop)\Unity.RenderPipelines.Universal.Runtime.dll" Private="false" />
+    <Compile Include="../night-runners-release/mods/drive-view/mod/DriveCamera.cs" Link="DriveView/DriveCamera.cs" />
+    <Compile Include="../night-runners-release/mods/drive-view/mod/CockpitGear.cs" Link="DriveView/CockpitGear.cs" />
+    <Compile Include="../night-runners-release/mods/drive-view/mod/NativeGraphics.cs" Link="DriveView/NativeGraphics.cs" />
+    <Compile Include="../update-3312/private/koto/src/KotoMapGui.cs" Link="UnityGuiTexture.cs" />
+    <EmbeddedResource Include="NightTapeStudio.hlsl" LogicalName="NR.NightTape.NightTapeStudio.hlsl" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NightTapeLab)' == 'true'">
+    <Reference Include="$(Interop)\UnityEngine.ScreenCaptureModule.dll" Private="false" />
+  </ItemGroup>
+</Project>
+
+
+
+
+
+
+

@@ -1,0 +1,2 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net6.0</TargetFramework><AssemblyName>NR.AuctionTiming</AssemblyName><NoWarn>CA1416</NoWarn></PropertyGroup>
+<ItemGroup><Reference Include="$(GameDir)/BepInEx/core/BepInEx*.dll;$(GameDir)/BepInEx/core/0Harmony.dll;$(GameDir)/BepInEx/core/Il2CppInterop.Runtime.dll;$(GameDir)/BepInEx/interop/*.dll"><Private>false</Private></Reference></ItemGroup></Project>
